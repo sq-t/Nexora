@@ -9,7 +9,7 @@
 
 Nexora 是一款 macOS 网络分流应用。你可以同时使用多套 OpenVPN 配置和代理节点，让公司内网、公共网站和局域网设备分别走指定的连接。界面支持简体中文和英语。
 
-[安装](#安装) · [遇到安全提示](#遇到安全提示) · [首次使用](#首次使用) · [常见问题](#常见问题) · [卸载](#卸载) · [从源码构建](#从源码构建)
+[界面预览](#界面预览) · [安装](#安装) · [遇到安全提示](#遇到安全提示) · [首次使用](#首次使用) · [常见问题](#常见问题) · [卸载](#卸载) · [从源码构建](#从源码构建)
 
 <details>
 <summary>English · Quick start</summary>
@@ -21,6 +21,18 @@ Nexora 是一款 macOS 网络分流应用。你可以同时使用多套 OpenVPN 
 5. Review **Routing Rules**, turn off other system proxies and VPNs, then choose **Overview → Check Configuration → Start Routing**.
 
 </details>
+
+## 界面预览
+
+点击截图可查看大图。以下为 Nexora 0.5.1 的实际界面，VPN 配置、订阅、连接状态、流量和延迟均为演示数据。
+
+| 概览 · 查看当前节点与 VPN 访问目标 | 代理节点 · 查看流量并测试节点延迟 |
+| :---: | :---: |
+| [![概览中显示已开启智能分流、所选节点和三套 VPN 的访问目标](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![订阅卡片显示流量和到期日，网格列出各节点的协议与延迟](docs/screenshots/nodes.png)](docs/screenshots/nodes.png) |
+
+| OpenVPN · 为每套配置指定域名和网段 | 分流规则 · 输入网址检查匹配结果 |
+| :---: | :---: |
+| [![为研发网配置域名与网段，DNS 保持自动获取](docs/screenshots/vpn.png)](docs/screenshots/vpn.png) | [![自定义代理、直连与拒绝规则，测试网址优先匹配研发网的更具体域名](docs/screenshots/routing.png)](docs/screenshots/routing.png) |
 
 ## 安装
 
