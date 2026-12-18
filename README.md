@@ -1,5 +1,7 @@
 # Nexora
 
+**简体中文** · [English](README.en.md)
+
 | 你的 Mac | 下载 0.5.1 · macOS 13 或更高版本 | 大小 |
 | --- | --- | ---: |
 | **Apple 芯片（M 系列）** | [**下载 Apple 芯片版 DMG**](https://github.com/sq-t/Nexora/releases/download/v0.5.1/Nexora-0.5.1-arm64.dmg) | 29.7 MB |
@@ -10,17 +12,6 @@
 Nexora 是一款 macOS 网络分流应用。你可以同时使用多套 OpenVPN 配置和代理节点，让公司内网、公共网站和局域网设备分别走指定的连接。界面支持简体中文和英语。
 
 [界面预览](#界面预览) · [安装](#安装) · [遇到安全提示](#遇到安全提示) · [首次使用](#首次使用) · [常见问题](#常见问题) · [卸载](#卸载) · [从源码构建](#从源码构建)
-
-<details>
-<summary>English · Quick start</summary>
-
-1. In **About This Mac**, check the chip or processor. Download the Apple silicon (`arm64`) or Intel (`x86_64`) DMG above. Both require macOS 13 or later.
-2. The app is ad hoc signed. The installer has no Developer ID Installer signature and has not been notarized by Apple. Verify the source and [SHA-256 digest](https://github.com/sq-t/Nexora/releases/tag/v0.5.1) before installing. If macOS blocks the file, review [Apple’s guidance](https://support.apple.com/en-us/102445). Stop if the file is damaged or macOS detects malware.
-3. Quit any previous version, open the DMG and run the PKG. The installer requires administrator approval for the on-demand routing service. Open Nexora from Applications and check **Settings → System routing service**.
-4. Choose **Overview → Import VPN Profile**, enter your destinations and save. For a proxy, choose **Proxy Servers → Add Subscription** or **Add Server**, then select a server.
-5. Review **Routing Rules**, turn off other system proxies and VPNs, then choose **Overview → Check Configuration → Start Routing**.
-
-</details>
 
 ## 界面预览
 
