@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>Nexora</title>
+  <welcome file="Welcome.html"/>
+  <options customize="never" require-scripts="false" hostArchitectures="@ARCH@"/>
+  <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+  <volume-check><allowed-os-versions><os-version min="13.0"/></allowed-os-versions></volume-check>
+  <choices-outline><line choice="main"/></choices-outline>
+  <choice id="main" visible="false"><pkg-ref id="local.Nexora.bundled.installer"/></choice>
+  <pkg-ref id="local.Nexora.bundled.installer">
+    <must-close><app id="local.Nexora.bundled"/></must-close>
+  </pkg-ref>
+  <pkg-ref id="local.Nexora.bundled.installer">Routing.pkg</pkg-ref>
+</installer-gui-script>

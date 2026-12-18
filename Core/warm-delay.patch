@@ -1,0 +1,72 @@
+--- a/adapter/adapter.go
++++ b/adapter/adapter.go
+@@ -6,7 +6,6 @@
+ 	"fmt"
+ 	"net"
+ 	"net/url"
+-	"strings"
+ 	"time"
+ 
+ 	"github.com/metacubex/mihomo/common/atomic"
+@@ -15,9 +14,9 @@
+ 	"github.com/metacubex/mihomo/common/xsync"
+ 	"github.com/metacubex/mihomo/component/ca"
+ 	C "github.com/metacubex/mihomo/constant"
+-	"github.com/metacubex/mihomo/log"
+ 
+ 	"github.com/metacubex/http"
++	"github.com/metacubex/http/httptrace"
+ )
+ 
+ var UnifiedDelay = atomic.NewBool(false)
+@@ -226,8 +225,14 @@
+ 		return
+ 	}
+ 
++	// One proxy stream per sample. A transparent redial after an idle close
++	// must never wrap the same stream twice or contribute a cold measurement.
++	var claimed atomic.Bool
+ 	transport := &http.Transport{
+ 		DialContext: func(context.Context, string, string) (net.Conn, error) {
++			if claimed.Swap(true) {
++				return nil, fmt.Errorf("probe connection no longer available")
++			}
+ 			return instance, nil
+ 		},
+ 		// from http.DefaultTransport
+@@ -257,19 +262,22 @@
+ 	_ = resp.Body.Close()
+ 
+ 	if unifiedDelay {
+-		second := time.Now()
+-		var ignoredErr error
+-		var secondResp *http.Response
+-		secondResp, ignoredErr = client.Do(req)
+-		if ignoredErr == nil {
+-			resp = secondResp
+-			_ = resp.Body.Close()
+-			start = second
+-		} else {
+-			if strings.HasPrefix(url, "http://") {
+-				log.Errorln("%s failed to get the second response from %s: %v", p.Name(), url, ignoredErr)
+-				log.Warnln("It is recommended to use HTTPS for provider.health-check.url and group.url to ensure better reliability. Due to some proxy providers hijacking test addresses and not being compatible with repeated HEAD requests, using HTTP may result in failed tests.")
+-			}
++		if resp.Close || (expectedStatus != nil && !expectedStatus.Check(uint16(resp.StatusCode))) {
++			return 0, fmt.Errorf("invalid warmup response")
++		}
++		var reused atomic.Bool
++		trace := &httptrace.ClientTrace{
++			GotConn: func(info httptrace.GotConnInfo) { reused.Store(info.Reused) },
++		}
++		measured := req.WithContext(httptrace.WithClientTrace(ctx, trace))
++		start = time.Now()
++		resp, err = client.Do(measured)
++		if err != nil {
++			return 0, err
++		}
++		_ = resp.Body.Close()
++		if !reused.Load() || (expectedStatus != nil && !expectedStatus.Check(uint16(resp.StatusCode))) {
++			return 0, fmt.Errorf("invalid reused-connection response")
+ 		}
+ 	}
+ 

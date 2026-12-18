@@ -1,0 +1,49 @@
+# Build outputs, installers and local dependencies
+/build/
+/dist/
+*.app/
+*.dmg
+*.pkg
+*.dSYM/
+/Vendor/*
+!/Vendor/Geo/
+/Vendor/Geo/*
+!/Vendor/Geo/README.md
+!/Vendor/Geo/sha256
+/Core/*.tar.gz
+
+# Local benchmarks and troubleshooting notes
+/Nexora-*.md
+/测速对照.md
+*.csv
+*.log
+*.pcap
+*.pcapng
+
+# Credentials, profiles and personal configuration
+.env
+.env.*
+*.ovpn
+*.tblk/
+*.conf
+*.key
+*.pem
+*.enc
+/Signing/
+*.cer
+*.crt
+*.pfx
+*.p12
+*.p8
+*.certSigningRequest
+*.provisionprofile
+*.mobileprovision
+
+# Editor and operating system files
+.DS_Store
+.idea/
+.vscode/
+*.xcuserstate
+xcuserdata/
+__pycache__/
+*.pyc

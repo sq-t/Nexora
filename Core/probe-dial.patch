@@ -1,0 +1,47 @@
+--- a/hub/route/proxies.go
++++ b/hub/route/proxies.go
+@@ -9,6 +9,7 @@
+ 	"github.com/metacubex/mihomo/adapter/outbound"
+ 	"github.com/metacubex/mihomo/adapter/outboundgroup"
+ 	"github.com/metacubex/mihomo/common/utils"
++	"github.com/metacubex/mihomo/component/dialer"
+ 	"github.com/metacubex/mihomo/component/profile/cachefile"
+ 	C "github.com/metacubex/mihomo/constant"
+ 	"github.com/metacubex/mihomo/tunnel"
+@@ -130,6 +131,16 @@
+ 	if query.Get("retryEarlyClose") == "1" && strings.HasPrefix(url, "https://") && proxy.Type() == C.Trojan {
+ 		ctx = context.WithValue(ctx, outbound.ProbeHeaderKey{}, true)
+ 	}
++	var pair *dialer.ProbePair
++	if query.Get("batch") == "1" && strings.HasPrefix(url, "https://") {
++		ctx = context.WithValue(ctx, dialer.ProbeServerKey{}, proxy.Addr())
++		if query.Get("pair") == "1" {
++			ctx, pair = dialer.WithProbePair(ctx, C.Path.HomeDir(), proxy.Name(), proxy.Addr())
++		}
++	}
+ 	delay, err := proxy.URLTest(ctx, url, expectedStatus)
++	if pair.Selected() {
++		w.Header().Set("X-Nexora-Alternate", "1")
++	}
+ 	if failure, ok := err.(interface{ ProbePhase() string }); ok {
+ 		status := http.StatusServiceUnavailable
+--- a/component/dialer/dialer.go
++++ b/component/dialer/dialer.go
+@@ -53,6 +53,17 @@
+ 	ips, port, err := parseAddr(ctx, network, address, opt.resolver)
++	pair := getPair(ctx, network, address, opt)
+ 	if err != nil {
++		if pair != nil && resolver.ProxyServerHostResolver != nil {
++			return publishedDNSFallback(ctx, pair, network, address, opt, err)
++		}
+ 		return nil, err
++	}
++
++	if pair != nil && resolver.ProxyServerHostResolver != nil && eligibleAddresses(ips) && GetTcpConcurrent() {
++		return publishedDial(ctx, pair, network, port, ips, opt)
++	}
++	if host := probeHost(ctx, network, address, ips, opt); host != "" && resolver.DefaultResolver != nil && resolver.ProxyServerHostResolver != nil {
++		return probeAlternate(ctx, network, host, port, ips[0], opt)
+ 	}
+ 
+ 	tcpConcurrent := GetTcpConcurrent()

@@ -1,0 +1,13 @@
+--- a/main.go
++++ b/main.go
+@@ -78,6 +78,10 @@
+ }
+ 
+ func main() {
++	if len(os.Args) == 2 && os.Args[1] == "nexora-import" {
++		importNodes()
++		return
++	}
+ 	// Defensive programming: panic when code mistakenly calls net.DefaultResolver
+ 	net.DefaultResolver.PreferGo = true
+ 	net.DefaultResolver.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {

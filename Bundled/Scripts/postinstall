@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+[ "$3" = "/" ] || exit 1
+helper=/Library/PrivilegedHelperTools/local.Nexora.routing
+job=/Library/LaunchDaemons/local.Nexora.routing.plist
+for entry in "$helper" "$job"; do
+    [ -f "$entry" ] && [ ! -L "$entry" ] || exit 1
+    [ "$(/usr/bin/stat -f '%u' "$entry")" = 0 ] || exit 1
+done
+/usr/bin/codesign --verify --deep --strict /Applications/Nexora.app
+/usr/bin/codesign --verify --strict "$helper"
+/usr/bin/plutil -lint "$job"
+# launchd owns the socket. Registration alone must not open a tunnel.
+/bin/launchctl bootstrap system "$job"

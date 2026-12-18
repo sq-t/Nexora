@@ -1,0 +1,93 @@
+--- a/adapter/adapter.go
++++ b/adapter/adapter.go
+@@ -160,10 +160,27 @@
+ 	return json.Marshal(mapping)
+ }
+ 
++// Keep the underlying error for internal callers, but only expose a fixed
++// phase identifier to the local UI. Network errors may include private URLs.
++type probeError struct {
++	phase string
++	cause error
++}
++
++func (e *probeError) Error() string      { return e.cause.Error() }
++func (e *probeError) Unwrap() error      { return e.cause }
++func (e *probeError) ProbePhase() string { return e.phase }
++
+ // URLTest get the delay for the specified URL
+ // implements C.Proxy
+ func (p *Proxy) URLTest(ctx context.Context, url string, expectedStatus utils.IntRanges[uint16]) (t uint16, err error) {
+ 	var satisfied bool
++	phase := "setup"
++	defer func() {
++		if err != nil {
++			err = &probeError{phase, err}
++		}
++	}()
+ 
+ 	defer func() {
+ 		alive := err == nil
+@@ -206,6 +223,7 @@
+ 	}
+ 
+ 	start := time.Now()
++	phase = "connect"
+ 	instance, err := p.DialContext(ctx, &addr)
+ 	if err != nil {
+ 		return
+@@ -253,6 +271,7 @@
+ 
+ 	defer client.CloseIdleConnections()
+ 
++	phase = "warmup"
+ 	resp, err := client.Do(req)
+ 
+ 	if err != nil {
+@@ -263,6 +282,10 @@
+ 
+ 	if unifiedDelay {
+ 		if resp.Close || (expectedStatus != nil && !expectedStatus.Check(uint16(resp.StatusCode))) {
++			phase = "status"
++			if resp.Close {
++				phase = "closed"
++			}
+ 			return 0, fmt.Errorf("invalid warmup response")
+ 		}
+ 		var reused atomic.Bool
+@@ -271,12 +294,17 @@
+ 		}
+ 		measured := req.WithContext(httptrace.WithClientTrace(ctx, trace))
+ 		start = time.Now()
++		phase = "measure"
+ 		resp, err = client.Do(measured)
+ 		if err != nil {
+ 			return 0, err
+ 		}
+ 		_ = resp.Body.Close()
+ 		if !reused.Load() || (expectedStatus != nil && !expectedStatus.Check(uint16(resp.StatusCode))) {
++			phase = "status"
++			if !reused.Load() {
++				phase = "reuse"
++			}
+ 			return 0, fmt.Errorf("invalid reused-connection response")
+ 		}
+ 	}
+--- a/hub/route/proxies.go
++++ b/hub/route/proxies.go
+@@ -126,6 +126,15 @@
+ 	defer cancel()
+ 
+ 	delay, err := proxy.URLTest(ctx, url, expectedStatus)
++	if failure, ok := err.(interface{ ProbePhase() string }); ok {
++		status := http.StatusServiceUnavailable
++		if ctx.Err() != nil {
++			status = http.StatusGatewayTimeout
++		}
++		render.Status(r, status)
++		render.JSON(w, r, render.M{"message": "Delay test failed", "phase": failure.ProbePhase()})
++		return
++	}
+ 	if ctx.Err() != nil {
+ 		render.Status(r, http.StatusGatewayTimeout)
+ 		render.JSON(w, r, ErrRequestTimeout)

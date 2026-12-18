@@ -1,0 +1,98 @@
+--- a/adapter/outbound/openvpn.go
++++ b/adapter/outbound/openvpn.go
+@@ -68,6 +68,7 @@
+ 
+ 	IPStack IPStackOption `proxy:"ip-stack,omitempty"`
+ 
++	UsePushedDNS     bool     `proxy:"use-pushed-dns,omitempty"`
+ 	RemoteDnsResolve bool     `proxy:"remote-dns-resolve,omitempty"`
+ 	Dns              []string `proxy:"dns,omitempty"`
+ }
+@@ -158,6 +159,9 @@
+ func (o *OpenVPN) DialContext(ctx context.Context, metadata *C.Metadata) (_ C.Conn, err error) {
+ 	tunDevice, r, err := o.run(ctx)
+ 	if err != nil {
++		return nil, err
++	}
++	if err := o.checkSessionDNS(metadata, r); err != nil {
+ 		return nil, err
+ 	}
+ 	var conn net.Conn
+@@ -210,6 +214,9 @@
+ }
+ 
+ func (o *OpenVPN) resolveUDP(ctx context.Context, metadata *C.Metadata, r resolver.Resolver) error {
++	if err := o.checkSessionDNS(metadata, r); err != nil {
++		return err
++	}
+ 	if (!metadata.Resolved() || r != nil) && metadata.Host != "" {
+ 		if r == nil {
+ 			r = resolver.DefaultResolver
+@@ -347,20 +354,57 @@
+ 	o.client = client
+ 	o.tunDevice = tunDevice
+ 	o.running = true
+-	if o.option.RemoteDnsResolve && len(o.dns) > 0 && o.resolver == nil {
+-		nss := append([]dns.NameServer(nil), o.dns...)
+-		for i := range nss {
+-			nss[i].ProxyAdapter = o
+-		}
+-		o.resolver = dns.NewResolver(dns.Config{
+-			Main: nss,
+-			IPv6: openVPNPrefixesHas6(push.Prefixes),
+-		})
+-	}
++	o.resolver = o.sessionResolver(push)
+ 	o.startPacketLoops()
+ 	return o.tunDevice, o.resolver, nil
++}
++
++// Build a fresh, tunnel-bound resolver after every successful handshake.
++// A manual override skips the pushed servers; automatic mode can fall back
++// to the profile's dhcp-option DNS entries, never to the global resolver.
++func (o *OpenVPN) sessionServers(push *ovpn.PushReply) []dns.NameServer {
++	var servers []dns.NameServer
++	if o.option.UsePushedDNS {
++		seen := make(map[netip.Addr]bool)
++		has6 := openVPNPrefixesHas6(push.Prefixes)
++		for _, a := range push.DNS {
++			a = a.Unmap()
++			if !a.IsGlobalUnicast() || a.Zone() != "" || (a.Is6() && !has6) || seen[a] {
++				continue
++			}
++			seen[a] = true
++			servers = append(servers, dns.NameServer{Addr: netip.AddrPortFrom(a, 53).String()})
++		}
++	}
++	if len(servers) == 0 {
++		servers = append(servers, o.dns...)
++	}
++	for i := range servers {
++		servers[i].ProxyAdapter = o
++	}
++	return servers
+ }
+ 
++func (o *OpenVPN) sessionResolver(push *ovpn.PushReply) resolver.Resolver {
++	if !o.option.RemoteDnsResolve {
++		return nil
++	}
++	servers := o.sessionServers(push)
++	if len(servers) == 0 {
++		return nil
++	}
++	return dns.NewResolver(dns.Config{Main: servers, IPv6: openVPNPrefixesHas6(push.Prefixes)})
++}
++
++func (o *OpenVPN) checkSessionDNS(metadata *C.Metadata, r resolver.Resolver) error {
++	if o.option.UsePushedDNS && r == nil && metadata.Host != "" {
++		if _, err := netip.ParseAddr(metadata.Host); err != nil {
++			return errors.New("OpenVPN missing session DNS")
++		}
++	}
++	return nil
++}
++
+ func openVPNPrefixesHas6(prefixes []netip.Prefix) bool {
+ 	for _, prefix := range prefixes {
+ 		if !prefix.Addr().Unmap().Is4() {

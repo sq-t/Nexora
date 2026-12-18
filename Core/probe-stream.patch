@@ -1,0 +1,167 @@
+--- a/adapter/adapter.go
++++ b/adapter/adapter.go
+@@ -3,9 +3,12 @@
+ import (
+ 	"context"
+ 	"encoding/json"
++	"errors"
+ 	"fmt"
++	"io"
+ 	"net"
+ 	"net/url"
++	"syscall"
+ 	"time"
+ 
+ 	"github.com/metacubex/mihomo/common/atomic"
+@@ -171,6 +174,26 @@
+ func (e *probeError) Unwrap() error      { return e.cause }
+ func (e *probeError) ProbePhase() string { return e.phase }
+ 
++// Track only whether the tunnel returned any application bytes, never
++// their contents. EOF before TLS can be misreported as a warmup failure.
++type probeStream struct {
++	net.Conn
++	received atomic.Bool
++}
++
++func (s *probeStream) Read(b []byte) (int, error) {
++	n, err := s.Conn.Read(b)
++	if n > 0 {
++		s.received.Store(true)
++	}
++	return n, err
++}
++
++func (s *probeStream) earlyClose(err error) bool {
++	return !s.received.Load() && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
++		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE))
++}
++
+ // URLTest get the delay for the specified URL
+ // implements C.Proxy
+ func (p *Proxy) URLTest(ctx context.Context, url string, expectedStatus utils.IntRanges[uint16]) (t uint16, err error) {
+@@ -245,13 +268,14 @@
+ 
+ 	// One proxy stream per sample. A transparent redial after an idle close
+ 	// must never wrap the same stream twice or contribute a cold measurement.
++	stream := &probeStream{Conn: instance}
+ 	var claimed atomic.Bool
+ 	transport := &http.Transport{
+ 		DialContext: func(context.Context, string, string) (net.Conn, error) {
+ 			if claimed.Swap(true) {
+ 				return nil, fmt.Errorf("probe connection no longer available")
+ 			}
+-			return instance, nil
++			return stream, nil
+ 		},
+ 		// from http.DefaultTransport
+ 		MaxIdleConns:          100,
+@@ -275,6 +299,9 @@
+ 	resp, err := client.Do(req)
+ 
+ 	if err != nil {
++		if ctx.Err() == nil && stream.earlyClose(err) {
++			phase = "earlyClose"
++		}
+ 		return
+ 	}
+ 
+--- a/hub/route/proxies.go
++++ b/hub/route/proxies.go
+@@ -6,11 +6,13 @@
+ 	"strconv"
+ 	"time"
+ 
++	"github.com/metacubex/mihomo/adapter/outbound"
+ 	"github.com/metacubex/mihomo/adapter/outboundgroup"
+ 	"github.com/metacubex/mihomo/common/utils"
+ 	"github.com/metacubex/mihomo/component/profile/cachefile"
+ 	C "github.com/metacubex/mihomo/constant"
+ 	"github.com/metacubex/mihomo/tunnel"
++	"strings"
+ 
+ 	"github.com/metacubex/chi"
+ 	"github.com/metacubex/chi/render"
+@@ -125,6 +127,9 @@
+ 	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond*time.Duration(timeout))
+ 	defer cancel()
+ 
++	if query.Get("retryEarlyClose") == "1" && strings.HasPrefix(url, "https://") && proxy.Type() == C.Trojan {
++		ctx = context.WithValue(ctx, outbound.ProbeHeaderKey{}, true)
++	}
+ 	delay, err := proxy.URLTest(ctx, url, expectedStatus)
+ 	if failure, ok := err.(interface{ ProbePhase() string }); ok {
+ 		status := http.StatusServiceUnavailable
+--- a/adapter/outbound/trojan.go
++++ b/adapter/outbound/trojan.go
+@@ -1,12 +1,15 @@
+ package outbound
+ 
+ import (
++	"bytes"
+ 	"context"
+ 	"errors"
+ 	"fmt"
++	"io"
+ 	"net"
+ 	"strconv"
+ 	"strings"
++	"sync"
+ 
+ 	N "github.com/metacubex/mihomo/common/net"
+ 	"github.com/metacubex/mihomo/component/ca"
+@@ -177,6 +180,38 @@
+ 	return t.streamConnContext(ctx, c, metadata)
+ }
+ 
++// ProbeHeaderKey is used only for a client-first HTTPS delay retry.
++// Normal (including server-first) connections must send the header immediately.
++type ProbeHeaderKey struct{}
++
++type probeHeaderConn struct {
++	net.Conn
++	mu     sync.Mutex
++	header []byte
++}
++
++func (c *probeHeaderConn) Write(p []byte) (int, error) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	if len(p) == 0 {
++		return 0, nil
++	}
++	if c.header == nil {
++		return c.Conn.Write(p)
++	}
++	size := len(c.header)
++	data := append(c.header, p...)
++	c.header = nil
++	n, err := c.Conn.Write(data)
++	if n != len(data) && err == nil {
++		err = io.ErrShortWrite
++	}
++	if n < size {
++		return 0, err
++	}
++	return n - size, err
++}
++
+ func (t *Trojan) streamConnContext(ctx context.Context, c net.Conn, metadata *C.Metadata) (_ net.Conn, err error) {
+ 	if t.ssCipher != nil {
+ 		c = t.ssCipher.StreamConn(c)
+@@ -189,6 +224,15 @@
+ 	command := trojan.CommandTCP
+ 	if metadata.NetWork == C.UDP {
+ 		command = trojan.CommandUDP
++	}
++	if ctx.Value(ProbeHeaderKey{}) == true && command == trojan.CommandTCP &&
++		(t.option.Network == "" || t.option.Network == "tcp") && t.ssCipher == nil &&
++		t.shadowTLSConfig == nil && t.restlsConfig == nil && t.jlsConfig == nil && t.realityConfig == nil {
++		var buf bytes.Buffer
++		if err = trojan.WriteHeader(&buf, t.hexPassword, command, serializesSocksAddr(metadata)); err != nil {
++			return c, err
++		}
++		return &probeHeaderConn{Conn: c, header: buf.Bytes()}, nil
+ 	}
+ 	err = trojan.WriteHeader(c, t.hexPassword, command, serializesSocksAddr(metadata))
+ 	return c, err

@@ -1,0 +1,16 @@
+--- a/main.go
++++ b/main.go
+@@ -134,6 +134,13 @@
+ 		C.SetHomeDir(homeDir)
+ 	}
+ 
++	if flag.NArg() == 1 && flag.Arg(0) == "nexora-native" {
++		if nativeRun() != nil {
++			os.Exit(1)
++		}
++		return
++	}
++
+ 	if geodataMode {
+ 		geodata.SetGeodataMode(true)
+ 	}

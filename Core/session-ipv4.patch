@@ -1,0 +1,24 @@
+--- a/adapter/outbound/openvpn.go
++++ b/adapter/outbound/openvpn.go
+@@ -393,7 +393,20 @@
+ 	if len(servers) == 0 {
+ 		return nil
+ 	}
+-	return dns.NewResolver(dns.Config{Main: servers, IPv6: openVPNPrefixesHas6(push.Prefixes)})
++	has6 := openVPNPrefixesHas6(push.Prefixes)
++	r := dns.NewResolver(dns.Config{Main: servers, IPv6: has6})
++	if !has6 {
++		return openVPNIPv4Resolver{r}
++	}
++	return r
++}
++
++// The general dialer calls LookupIP when the host supports IPv6, even for
++// IPv4-only VPNs. Keep address-family selection local to this VPN session.
++type openVPNIPv4Resolver struct{ resolver.Resolver }
++
++func (r openVPNIPv4Resolver) LookupIP(ctx context.Context, host string) ([]netip.Addr, error) {
++	return r.LookupIPv4(ctx, host)
+ }
+ 
+ func (o *OpenVPN) checkSessionDNS(metadata *C.Metadata, r resolver.Resolver) error {

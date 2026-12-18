@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>Label</key><string>local.Nexora.routing</string>
+    <key>ProgramArguments</key>
+    <array><string>/Library/PrivilegedHelperTools/local.Nexora.routing</string></array>
+    <key>AssociatedBundleIdentifiers</key><array><string>local.Nexora.bundled</string></array>
+    <key>ThrottleInterval</key><integer>2</integer>
+    <key>Sockets</key>
+    <dict><key>Routing</key><dict>
+        <key>SockType</key><string>stream</string>
+        <key>SockPathName</key><string>/private/var/run/local.Nexora.routing.sock</string>
+        <key>SockPathMode</key><integer>438</integer>
+    </dict></dict>
+</dict></plist>

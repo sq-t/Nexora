@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+# Refuse a different volume or a conflicting app before touching any service.
+[ "$3" = "/" ] || exit 1
+for entry in /Applications/Nexora.app /Library/PrivilegedHelperTools /Library/LaunchDaemons \
+             /Library/PrivilegedHelperTools/local.Nexora.routing /Library/LaunchDaemons/local.Nexora.routing.plist; do
+    [ ! -L "$entry" ] || exit 1
+done
+if [ -e /Applications/Nexora.app ]; then
+    current=$(/usr/bin/plutil -extract CFBundleIdentifier raw /Applications/Nexora.app/Contents/Info.plist)
+    [ "$current" = local.Nexora.bundled ] || exit 1
+fi
+if /bin/launchctl print system/local.Nexora.routing >/dev/null 2>&1; then
+    /bin/launchctl bootout system/local.Nexora.routing
+fi
