@@ -111,3 +111,78 @@ MainActor.assumeIsolated {
   precondition(!state.locked && !state.busy && !state.pending && !state.running && state.process == nil)
   print("PASS · legacy automatic routing cannot request authorization at launch")
 }
+
+#if NX_BUNDLED
+func testLiveRouting() throws {
+  let dir = URL(fileURLWithPath:"/private/tmp/Nexora-" + UUID().uuidString)
+  try FileManager.default.createDirectory(at:dir, withIntermediateDirectories:false, attributes:[.posixPermissions:0o700])
+  defer { try? FileManager.default.removeItem(at:dir) }
+  let api = NodeAPI(dir:dir)
+  var pair = [Int32](repeating:0,count:2)
+  precondition(socketpair(AF_UNIX,SOCK_STREAM,0,&pair) == 0)
+  let channel = FileHandle(fileDescriptor:pair[0],closeOnDealloc:true)
+  let peer = FileHandle(fileDescriptor:pair[1],closeOnDealloc:true)
+  let config: Object = ["tun":["enable":false], "rules":["MATCH,DIRECT"],
+    "external-controller-unix":api.path,"log-level":"silent"]
+  let bytes = try JSONSerialization.data(withJSONObject:config,options:[.sortedKeys,.withoutEscapingSlashes])
+  let core = Process(), input = Pipe()
+  let archSuffix = ProcessInfo.processInfo.environment["NX_ARCH"] == "x86_64" ? "-x86_64" : ""
+  core.executableURL = URL(fileURLWithPath:FileManager.default.currentDirectoryPath + "/Vendor/mihomo-nexora" + archSuffix)
+  core.arguments = ["-d",dir.path,"-f","/dev/stdin"]
+  core.standardInput = input
+  core.standardOutput = FileHandle.nullDevice
+  core.standardError = FileHandle.nullDevice
+  try core.run()
+  defer { if core.isRunning { core.terminate() }; core.waitUntilExit() }
+  try input.fileHandleForWriting.write(contentsOf:bytes)
+  try input.fileHandleForWriting.close()
+  for _ in 0..<100 {
+    if (try? api.request("/rules")) != nil { break }
+    usleep(50000)
+  }
+  _ = try api.request("/rules")
+  var plan = Plan()
+  let old = try LiveRouting(plan.networkHeader() + bytes, dir:dir, channel:channel)
+  plan.installRules([RoutingRule(value:"example.test",action:.reject)])
+  let next = try old.replacing(plan,domains:[])
+  for reply in ["E","R"] {
+    try peer.write(contentsOf:Data(reply.utf8))
+    do {
+      try next.apply(over:old)
+      precondition(reply == "R")
+    } catch LiveRouting.Failure.rejected { precondition(reply == "E") }
+    precondition(peer.readData(ofLength:next.header.count) == next.header)
+    let rules = try api.request("/rules")["rules"] as! [Object]
+    precondition(rules.first?["proxy"] as? String == (reply == "R" ? "REJECT" : "DIRECT"))
+  }
+  var vpn = Tunnel(name:"Test")
+  vpn.targets = "internal.test\n192.0.2.0/24"
+  plan.tunnels = [vpn]
+  var installed = config
+  installed["proxies"] = [["name":vpn.tag,"server":"192.0.2.3"]]
+  let start = try LiveRouting(plan.networkHeader() + JSONSerialization.data(withJSONObject:installed), dir:dir, channel:channel)
+  plan.tunnels[0].targets = "new.test\n198.51.100.0/24"
+  let changed = try start.replacing(plan,domains:["online.test"])
+  let header = String(decoding:changed.header.dropFirst(4),as:UTF8.self)
+  precondition(header.contains("Dnew.test") && header.contains("Donline.test") && header.contains("R198.51.100.0/24") && !header.contains("internal.test"))
+  let parsed = try JSONSerialization.jsonObject(with:changed.config) as! Object
+  precondition((parsed["proxies"] as! [Object]).first?["server"] as? String == "192.0.2.3")
+  precondition((parsed["rules"] as! [String]).contains("DOMAIN-SUFFIX,new.test," + vpn.tag))
+  print("PASS · live core commit, service rejection rollback, VPN target replacement and endpoint preservation")
+}
+try testLiveRouting()
+#endif
+
+#if NX_BUNDLED
+// The test runner provides only a loopback port. No real profile or system DNS.
+if let port = UInt16(ProcessInfo.processInfo.environment["NX_TEST_HTTP_PORT"] ?? "") {
+  let url = try RuleProbe.url("http://127.0.0.1:\(port)/check?discard=1")
+  Task {
+    let (status, local) = await RuleProbe().send(url)
+    precondition(status.hasPrefix("HTTP 302") && local != nil, status)
+    print("PASS · loopback HEAD, metrics, no redirects")
+    exit(0)
+  }
+  dispatchMain()
+}
+#endif

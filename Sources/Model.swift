@@ -67,6 +67,31 @@ import SwiftUI
   let native = NativeRouting()
   var automaticStart = false
   #endif
+  #if NX_BUNDLED
+  private var live: LiveRouting?
+  #endif
+  private var observed = [Int:String]()
+  @Published private(set) var probing = false
+  func probe(_ url: URL) async -> String {
+    guard running, !nodesLocked, let proc = process, proc.isRunning else { return L("请先启动分流。") }
+    probing = true
+    observed.removeAll()
+    #if NX_BUNDLED
+    kill(proc.processIdentifier, SIGUSR1)
+    #endif
+    defer {
+      #if NX_BUNDLED
+      if process === proc && proc.isRunning { kill(proc.processIdentifier, SIGUSR2) }
+      #endif
+      observed.removeAll()
+      probing = false
+    }
+    let (status, port) = await RuleProbe().send(url)
+    if let port, observed[port] == nil { try? await Task.sleep(for:.milliseconds(100)) }
+    guard process === proc, !stopping else { return "" }
+    guard let port, let tag = observed[port] else { return status + L(" · 未确认出口") }
+    return status + L(" · 实际出口 %@", tag == "VPN" ? "VPN" : plan.label(tag))
+  }
   var process: Process?
   var activeDir: URL?
   var initialized = false
@@ -161,11 +186,11 @@ import SwiftUI
     if panel.runModal() == .OK { add(panel.urls) }
   }
   func pickDestinations(for id: UUID) {
-    guard !disabled else { return }
+    guard !rulesLocked else { return }
     let panel = NSOpenPanel()
     panel.message = L("选择 UTF-8 文本文件，每行一个域名、网址、IP 地址或 CIDR 网段。导入时会保留现有目标。")
     panel.prompt = L("导入")
-    guard panel.runModal() == .OK, let url = panel.url, !disabled,
+    guard panel.runModal() == .OK, let url = panel.url, !rulesLocked,
           let profile = plan.tunnels.first(where: { $0.id == id }) else { return }
     let snapshot = plan
     busy = true
@@ -251,7 +276,6 @@ import SwiftUI
     #elseif NX_BUNDLED
     let payload = data
     guard let channel = connection else { throw RoutingService.problem }
-    defer { try? channel.close() }
     proc.standardError = channel
     proc.executableURL = Engine.resource("Network")
     proc.arguments = [Engine.resource("mihomo").path,dir.path]
@@ -276,13 +300,16 @@ import SwiftUI
         self.currentNode = nil
         self.measurementProgress?.cancel()
         self.measurements?.cancelAllOperations()
+        #if NX_BUNDLED
+        self.live = nil
+        #endif
         self.process = nil
         self.pending = false
         self.running = false
         self.activeDir = nil
         try? FileManager.default.removeItem(at: dir)
         if self.stopping {
-          self.report(L("分流已关闭。"))
+          if !self.error { self.report(L("分流已关闭。")) }
         } else if !self.error {
           #if NX_BUNDLED
           if (21...25).contains(task.terminationStatus) {
@@ -294,7 +321,13 @@ import SwiftUI
         }
       }
     }
+    #if NX_BUNDLED
+    let session = try LiveRouting(data, dir: dir, channel: channel)
+    #endif
     try proc.run()
+    #if NX_BUNDLED
+    live = session
+    #endif
     activeDir = dir
     process = proc
     pending = true
@@ -332,6 +365,11 @@ import SwiftUI
             guard self.process === proc, !self.stopping else { return }
             let fields = event.split(separator: " ", maxSplits: 1)
             guard let code = fields.first else { return }
+            if code == "ROUTE" {
+              let parts = event.split(separator:" ")
+              if self.probing, parts.count == 3, let port = Int(parts[1]) { self.observed[port] = String(parts[2]) }
+              return
+            }
             let channel =
               fields.count == 2 ? self.plan.tunnels.first { $0.id.uuidString == fields[1] } : nil
             if code == "CONNECTED" {
@@ -394,6 +432,9 @@ import SwiftUI
     #if NATIVE_NETWORK
     native.stop()
     #endif
+    #if NX_BUNDLED
+    if let live { Darwin.shutdown(live.channel.fileDescriptor, SHUT_RDWR) }
+    #endif
     if let proc = process, proc.isRunning { proc.terminate() }
     report(L("正在停止分流…"))
   }
@@ -416,7 +457,7 @@ import SwiftUI
 }
 
 extension Model {
-  var nodesLocked: Bool { busy || pending || locked || (running && stopping) }
+  var nodesLocked: Bool { busy || probing || pending || locked || (running && stopping) }
   func refreshNodes(_ candidate: Plan? = nil, ids: Set<String>? = nil, thenStart: Bool = false) {
     guard !nodesLocked else { return }
     let draft = candidate ?? plan
@@ -658,22 +699,120 @@ extension Model {
     dailyTimer?.tolerance = 60
   }
 
+  var rulesLocked: Bool {
+    #if NX_BUNDLED
+    return nodesLocked || (running && live == nil)
+    #else
+    return disabled
+    #endif
+  }
+
+  var committedPlan: Plan {
+    var copy = plan
+    copy.tunnels = savedTunnels
+    return copy
+  }
+
+  func saveTargets() {
+    guard !rulesLocked else { return }
+    if !running { save(includingVPN:true); return }
+    _ = applyRouting(plan, targets:true)
+  }
+
+  @discardableResult func changeRules(_ edit: (inout Plan) -> Void, applied: @escaping () -> Void = {}) -> Bool {
+    guard !rulesLocked else { return false }
+    if !running {
+      let result = updatePreferences(edit)
+      if result { applied(); scheduleRules() }
+      return result
+    }
+    var candidate = committedPlan
+    edit(&candidate)
+    return applyRouting(candidate, applied:applied)
+  }
+
+  private func applyRouting(_ candidate: Plan, targets: Bool = false, feed: DomainFeed? = nil, applied: @escaping () -> Void = {}) -> Bool {
+    #if NX_BUNDLED
+    guard !rulesLocked, let live, let proc = process else { return false }
+    let domains = candidate.dailyRules == true && candidate.hasNodes
+      ? (feed ?? domainFeed)?.domains ?? [] : []
+    let previous = committedPlan
+    busy = true
+    report(L("正在应用分流规则…"))
+    Task {
+      do {
+        let (before, next) = try await Task.detached(priority:.userInitiated) {
+          let before = try live.withSelection(previous.chosen)
+          let next = try live.replacing(candidate, domains:domains)
+          try next.apply(over:before)
+          return (before,next)
+        }.value
+        guard self.process === proc, !stopping else { busy = false; return }
+        do {
+          if let feed { try feed.store() }
+          else { try persist(candidate) }
+        } catch {
+          do { try await Task.detached { try before.apply(over:next) }.value }
+          catch { throw LiveRouting.Failure.uncertain }
+          throw LiveRouting.Failure.rejected
+        }
+        self.live = next
+        if let feed { domainFeed = feed; feedError = nil }
+        else {
+          let drafts = plan.tunnels
+          plan = candidate
+          if targets { savedTunnels = candidate.tunnels }
+          else { plan.tunnels = drafts }
+        }
+        busy = false
+        applied()
+        syncNodes()
+        report(L("分流规则已更新，新连接立即生效。"))
+        scheduleRules()
+      } catch {
+        busy = false
+        guard self.process === proc, !stopping else { return }
+        if case LiveRouting.Failure.uncertain = error {
+          stop()
+          report(L("无法确认路由状态，已停止分流。请重新启动分流。"), failure:true)
+        } else {
+          let note = (error as? Problem)?.errorDescription ?? L("更新失败，已保留原有分流规则。")
+          report(note, failure:true)
+          if feed != nil { feedError = note; scheduleRules(retry:true) }
+        }
+      }
+    }
+    return true
+    #else
+    return false
+    #endif
+  }
+
   func updateRules() {
     guard !updatingRules, plan.dailyRules == true else { return }
     updatingRules = true
     feedError = nil
-    DispatchQueue.global(qos: .utility).async {
-      let result = Result { try DomainFeed.download() }
-      DispatchQueue.main.async {
-        self.updatingRules = false
-        switch result {
-        case .success(let feed):
-          self.domainFeed = feed
-          self.scheduleRules()
-        case .failure:
-          self.feedError = self.domainFeed == nil ? L("下载失败，暂时没有在线规则。") : L("下载失败，已保留上次有效列表。")
-          self.scheduleRules(retry: true)
+    Task {
+      defer { updatingRules = false }
+      do {
+        let feed = try await Task.detached(priority:.utility) { try DomainFeed.download() }.value
+        // A download can finish during launch, a node test or a target edit.
+        while busy || probing || pending || (running && stopping) {
+          try await Task.sleep(for:.milliseconds(200))
         }
+        guard plan.dailyRules == true else { return }
+        #if NX_BUNDLED
+        if running {
+          if !applyRouting(committedPlan, feed:feed) { scheduleRules(retry:true) }
+          return
+        }
+        #endif
+        try feed.store()
+        domainFeed = feed
+        scheduleRules()
+      } catch {
+        feedError = domainFeed == nil ? L("下载失败，暂时没有在线规则。") : L("下载失败，已保留上次有效列表。")
+        scheduleRules(retry:true)
       }
     }
   }

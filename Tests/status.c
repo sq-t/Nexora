@@ -4,6 +4,10 @@
 #define WARN                                                                   \
   "level=warning msg=\"[TCP] dial VPN-test error: make OpenVPN handshake: "
 int main(void) {
+  int port = 0;
+  assert(!strcmp(observedRoute("level=info [TCP] 198.18.0.1:45312(App) --> host:443 match Match using Nodes[private]", &port),"Nodes") && port == 45312);
+  assert(!strcmp(observedRoute("level=info [TCP] [::1]:51234 --> host:80 using DIRECT", &port),"DIRECT") && port == 51234);
+  assert(!observedRoute("level=warning [TCP] dial VPN-private error", &port));
   assert(!strcmp(networkEvent(WARN "AUTH_FAILED,Data channel cipher "
                                    "negotiation failed (no shared cipher)"),
                  "CIPHER"));

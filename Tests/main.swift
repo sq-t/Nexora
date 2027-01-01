@@ -195,8 +195,12 @@ let payload = try RuleImport(Data("payload:\n  - '+.other.example'\n  - 'DOMAIN-
 precondition(payload.rules.count == 1 && payload.skipped == 1)
 let restoredRules = try JSONDecoder().decode(Plan.self, from: JSONEncoder().encode(rulePlan))
 precondition(restoredRules.routes == rulePlan.routes)
-let sample = URL(fileURLWithPath:"build/gfw-sample.txt")
+let sample = URL(fileURLWithPath:ProcessInfo.processInfo.environment["NX_TEST_FEED"] ?? "build/gfw-sample.txt")
 let domains = try DomainFeed(FileManager.default.fileExists(atPath:sample.path) ? Data(contentsOf:sample) : Data((0..<150).map{"a\($0).example"}.joined(separator:"\n").utf8))
+let mixedFeed = (0..<110).map { "item\($0).example" }.joined(separator:"\n") + "\ngle\ngoog\ngoogle"
+let filtered = try DomainFeed(Data(mixedFeed.utf8))
+precondition(filtered.domains.count == 110 && filtered.domains.allSatisfy { $0.contains(".") })
+reject { _ = try DomainFeed(Data((mixedFeed + "\nMATCH,PROXY").utf8)) }
 reject { _ = try DomainFeed(Data("example.com\nMATCH,PROXY".utf8)) }
 print("PASS · online list", domains.domains.count)
 let expanded = try rulePlan.configuration(online:domains.domains)
@@ -283,3 +287,20 @@ reject { _ = try DestinationImport(Data([0xff]),plan:global,profile:original) }
 reject { _ = try DestinationImport(Data("team2.example.org".utf8),plan:global,profile:original) }
 reject { _ = try DestinationImport(Data(count:DestinationImport.limit+1),plan:global,profile:original) }
 print("PASS · VPN destination import, append, deduplication, safety limits and conflict handling")
+
+let sampleNodes = [42, nil, 0, 5, 42, -1].enumerated().map {
+  ProxyNode(source:"test", id:String($0.offset), name:"node", kind:"test", delay:$0.element)
+}
+precondition(NodeOrder.original.ordered(sampleNodes) == sampleNodes)
+precondition(NodeOrder.ascending.ordered(sampleNodes).map(\.id) == ["3","0","4","1","2","5"])
+precondition(NodeOrder.descending.ordered(sampleNodes).map(\.id) == ["0","4","3","1","2","5"])
+for (raw, result) in [("example.org","https://example.org"),
+  ("http://example.org:8080/path?secret=test#hash","http://example.org:8080/path"),
+  ("::1","https://[::1]")] {
+  let url = try RuleProbe.url(raw)
+  precondition(url.absoluteString == result)
+}
+for raw in ["ftp://example.org","http://user:password@example.org","192.0.2.0/24","*.example.org",""] {
+  reject { _ = try RuleProbe.url(raw) }
+}
+print("PASS · stable latency ordering, request URLs, credentials and CIDR rejection")

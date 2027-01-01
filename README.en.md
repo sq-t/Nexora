@@ -2,16 +2,23 @@
 
 [简体中文](README.md) · **English**
 
-| Your Mac | Download 0.5.1 for macOS 13 or later | Size |
+| Your Mac | Download 0.5.2 for macOS 13 or later | Size |
 | --- | --- | ---: |
-| **Apple silicon (M series)** | [**Download for Apple silicon**](https://github.com/sq-t/Nexora/releases/download/v0.5.1/Nexora-0.5.1-arm64.dmg) | 29.7 MB |
-| **Intel** | [**Download for Intel**](https://github.com/sq-t/Nexora/releases/download/v0.5.1/Nexora-0.5.1-x86_64.dmg) | 32.1 MB |
+| **Apple silicon (M series)** | [**Download for Apple silicon**](https://github.com/sq-t/Nexora/releases/download/v0.5.2/Nexora-0.5.2-arm64.dmg) | 29.8 MB |
+| **Intel** | [**Download for Intel**](https://github.com/sq-t/Nexora/releases/download/v0.5.2/Nexora-0.5.2-x86_64.dmg) | 32.2 MB |
 
-Choose **Apple menu → About This Mac** and check the chip or processor. Download only the DMG for your Mac. [Release notes and checksums](https://github.com/sq-t/Nexora/releases/tag/v0.5.1)
+Choose **Apple menu → About This Mac** and check the chip or processor. Download only the DMG for your Mac. [Release notes and checksums](https://github.com/sq-t/Nexora/releases/tag/v0.5.2)
 
 Nexora routes traffic on your Mac across multiple OpenVPN profiles, proxy servers, and your local network. You can reach internal services over a VPN, send selected websites through a proxy, and connect directly to nearby devices. The interface supports English and Simplified Chinese.
 
 [Screenshots](#screenshots) · [Installation](#installation) · [Security alerts](#security-alerts) · [Getting started](#getting-started) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build from source](#build-from-source)
+
+## What’s new in 0.5.2 (build 33)
+
+- Expand a subscription or the manual server group. Choose **Lowest Latency**, **Highest Latency**, or **Original Order** next to the layout controls. Both views remember the sort order. Failed and untested servers appear last when sorting by latency.
+- While routing is active, refresh online rules or edit and import custom rules. After editing or importing VPN destinations, click **Save and Apply**. New connections use the updated rules immediately. Existing sessions may need to reconnect. Stop routing before changing the default policy, VPN authentication, or DNS.
+- Online rule updates now skip standalone top-level domains so a single entry cannot invalidate the entire list.
+- With routing active, click **Send Request** or press Return in the rule tester to send a real HEAD request. It defaults to HTTPS, keeps the path, removes query parameters, and skips redirects. The expected match and measured response appear separately. HTTP status alone cannot confirm the route.
 
 ## Screenshots
 
@@ -28,10 +35,10 @@ Click an image to enlarge it. These screenshots show the Nexora 0.5.1 interface 
 ## Installation
 
 > [!IMPORTANT]
-> Nexora 0.5.1 uses an ad hoc app signature. The PKG lacks a Developer ID Installer signature and Apple has not notarized this release. The installer needs administrator approval to install an on-demand system routing service. Verify the source before proceeding.
+> Nexora 0.5.2 uses an ad hoc app signature. The PKG lacks a Developer ID Installer signature and Apple has not notarized this release. The installer needs administrator approval to install an on-demand system routing service. Verify the source before proceeding.
 
 1. **Check the download.** The filename ends in `arm64.dmg` for Apple silicon or `x86_64.dmg` for Intel. Use the instructions below to verify the SHA-256 checksum.
-2. **Quit any earlier version.** Stop routing, then quit Nexora from the menu bar. If Applications contains another edition such as 0.4.1, move that app out of the folder first. Keep your saved configuration.
+2. **Upgrade in place.** Stop routing and quit Nexora from the menu bar. Run the full installer to update the app and its matching service together. Your settings are retained. If you still have the standalone 0.4.1 app in Applications, move it out first.
 3. **Run the installer.** Double-click the DMG, then double-click the PKG inside. Follow the prompts to approve installation. If macOS blocks the file, see [Security alerts](#security-alerts).
 4. **Open Nexora.** Eject the disk image and launch Nexora from Applications. In **Settings**, check that **System routing service** shows **Installed**. Installation alone does not start routing.
 
@@ -41,8 +48,8 @@ Click an image to enlarge it. These screenshots show the Nexora 0.5.1 interface 
 Open Terminal, type `shasum -a 256` followed by a space, drag the downloaded DMG into the Terminal window, and press Return. Compare all 64 characters at the start of the output with the entry for your file.
 
 ```text
-f9901b8cdfcb99424b386de99cc53cbc395e592c3767cf16483e27385fffbafa  Nexora-0.5.1-arm64.dmg
-5a1e2e60f37332a376ad9cb5b1bba9fe9e86b8616297b474d4ad783271d16969  Nexora-0.5.1-x86_64.dmg
+a490c03b252f0b32604d776f4ef03e76732eab3d551ae8142c3ce5a17be391c2  Nexora-0.5.2-arm64.dmg
+7a07d91aad346a8058561ce060f208fe909a77cded09db019376da6b01bea61f  Nexora-0.5.2-x86_64.dmg
 ```
 
 A match confirms that your copy matches the published file. It cannot establish that the software is safe. If the values differ, stop and download a fresh copy from the links above.
@@ -103,7 +110,7 @@ Nexora checks VPN destinations first, followed by custom rules, online rules, an
 
 1. Paste a URL, domain, or IP address into **Routing Rules → Test a Rule** to preview the route. Then open **Overview → Check Configuration**. Both checks run locally and cannot verify credentials or connectivity.
 2. Turn off other VPNs, system proxies, or proxy auto-configuration (PAC) scripts that control system traffic. Click **Start Routing**. Verify connectivity with a non-sensitive destination first. Each VPN connects on demand when you access a matching destination.
-3. Routing continues when you close the window. Use the menu bar to reopen Nexora, stop routing, or quit. Stop routing before editing VPN profiles or routing rules.
+3. Routing continues when you close the window. Use the menu bar to reopen Nexora, stop routing, or quit.
 
 ## Troubleshooting
 
@@ -129,7 +136,7 @@ Stop routing. In **Settings**, turn off **Launch at Login**, click **Remove Serv
 
 ## Build from source
 
-You need macOS, Command Line Tools, Python 3, and Go 1.26.12. The repository excludes installers, compiled cores, and personal settings. The first build downloads upstream source, routing data, and Go dependencies. Run these commands from the repository root to build version 0.5.1 for your current architecture.
+You need macOS, Command Line Tools, Python 3, and Go 1.26.12. The repository excludes installers, compiled cores, and personal settings. The first build downloads upstream source, routing data, and Go dependencies. Run these commands from the repository root to build version 0.5.2 for your current architecture.
 
 ```sh
 python3 Tools/Prepare.py --refresh-geo
@@ -139,9 +146,9 @@ bash Bundled/build.sh "$arch"
 bash Bundled/test.sh "$arch"
 ```
 
-`--refresh-geo` checks downloads against the SHA-256 digests in the upstream GitHub release and updates the local data and `Vendor/Geo/sha256`. Omit it if you already have the matching snapshot. You can set `arch` to `arm64` or `x86_64` explicitly. Find the installer in `dist/0.5.1/`.
+`--refresh-geo` checks downloads against the SHA-256 digests in the upstream GitHub release and updates the local data and `Vendor/Geo/sha256`. Omit it if you already have the matching snapshot. You can set `arch` to `arm64` or `x86_64` explicitly. Find the installer in `dist/0.5.2/`.
 
-Both installers for version 0.5.1 (build 31) passed offline checks. Installation and routing have yet to be verified on macOS 13 or physical Intel Macs.
+Both 0.5.2 (build 33) packages passed offline checks. We also verified live rule updates on Apple silicon. Installation and routing on macOS 13 and physical Intel Macs remain untested.
 
 - [Bundled service and verification](Bundled/README.md) · [Core license](Core/LICENSE) · [Routing data sources](Vendor/Geo/README.md)
 - [0.5.0 Network Extension prototype](Native/README.md) · [0.4.1 local edition and technical notes](docs/0.4.1.md)

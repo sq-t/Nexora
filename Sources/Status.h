@@ -1,7 +1,29 @@
 #ifndef NEXORA_STATUS_H
 #define NEXORA_STATUS_H
 #include <string.h>
+#include <stdlib.h>
 #include <uuid/uuid.h>
+
+// Correlate a probe with its local TCP port. Never forward addresses or names.
+static inline const char *observedRoute(const char *line, int *port) {
+  const char *src = strstr(line, "[TCP] ");
+  if (!src || !strstr(line, "level=info")) return NULL;
+  src += 6;
+  const char *end = src + strcspn(src, " (");
+  const char *digits = end;
+  while (digits > src && digits[-1] >= '0' && digits[-1] <= '9') digits--;
+  if (digits <= src || digits[-1] != ':' || digits == end || end-digits > 5) return NULL;
+  *port = atoi(digits);
+  if (!*port || *port > 65535) return NULL;
+  const char *via = strstr(end, " using ");
+  if (!via) return NULL;
+  via += 7;
+  if (!strncmp(via, "Nodes[", 6)) return "Nodes";
+  if (!strncmp(via, "DIRECT", 6)) return "DIRECT";
+  if (!strncmp(via, "VPN-", 4)) return "VPN";
+  if (!strncmp(via, "REJECT", 6)) return "REJECT";
+  return NULL;
+}
 
 // Extract only a valid generated ID, never a server name or raw log text.
 static int channelID(const char *line, char result[37]) {

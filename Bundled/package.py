@@ -13,7 +13,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT/"build/bundled"
-VERSION, BUILD = "0.5.1", "31"
+VERSION, BUILD = "0.5.2", "33"
 MIN_SYSTEM = "13.0"
 ID = "local.Nexora.bundled"
 JOB = "local.Nexora.routing"
@@ -74,7 +74,7 @@ def core_sources(target):
             item = ROOT/"Core"/name
             require(item.is_file() and not item.is_symlink(),"Missing source file")
             z.write(item,"Core/"+name)
-        z.writestr("README.txt","Nexora 0.5.1 / Mihomo v1.19.35-nexora.11 / GPLv3\n"
+        z.writestr("README.txt","Nexora 0.5.2 / Mihomo v1.19.35-nexora.11 / GPLv3\n"
             "Modified for Nexora. See Core for the license, upstream archive, patches and tests.\n"
             "With Go 1.26.12 and the macOS command line tools, run from this directory\n"
             f"mkdir -p Vendor\nGOPROXY=https://proxy.golang.org,direct bash Core/rebuild.sh {ARCH}\n")

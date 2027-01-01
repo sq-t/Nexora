@@ -26,7 +26,24 @@ static int test(const char *input, int count) {
   free(plan);
   return result;
 }
+static int delta, refuse;
+static int add(char *dev,int family,int host,char *target) { delta++; return 1; }
+static int drop(char *dev,int family,int host,char *target) { delta--; return 1; }
+static int changeDNS(CFArrayRef domains) {
+  return !refuse || CFEqual(CFArrayGetValueAtIndex(domains,0), CFSTR("old.example"));
+}
 int main(void) {
+  RouteSet old = {0}, next = {0};
+  char a1[] = "split\nR198.18.0.0/16\nDold.example\nR192.0.2.0/24";
+  char a2[] = "split\nR198.18.0.0/16\nDnew.example\nR192.0.2.2/32\nRfd00::/8";
+  assert(parseRoutes(a1,&old) && parseRoutes(a2,&next));
+  refuse = 1;
+  assert(replaceRoutes("test",&old,&next,add,drop,changeDNS)=='E' && delta==0);
+  refuse = 0;
+  assert(replaceRoutes("test",&old,&next,add,drop,changeDNS)=='R' && delta==1);
+  assert(replaceRoutes("test",&next,&old,add,drop,changeDNS)=='R' && delta==0);
+  releaseRoutes(&old);
+  releaseRoutes(&next);
   int src[2], dst[2];
   assert(!pipe(src) && !pipe(dst));
   uint32_t n = htonl(5);

@@ -314,6 +314,25 @@ struct ProbeResult: Equatable {
   }
 }
 
+enum NodeOrder: String, CaseIterable {
+  case original, ascending, descending
+  var title: String {
+    switch self {
+    case .original: return L("原始顺序")
+    case .ascending: return L("延迟从低到高")
+    case .descending: return L("延迟从高到低")
+    }
+  }
+  func ordered(_ nodes: [ProxyNode]) -> [ProxyNode] {
+    guard self != .original else { return nodes }
+    return nodes.sorted {
+      let a = max(0, $0.delay ?? 0), b = max(0, $1.delay ?? 0)
+      if a == 0 || b == 0 { return a > b }
+      return self == .ascending ? a < b : a > b
+    }
+  }
+}
+
 struct ProxyNode: Identifiable, Equatable {
   let source: String
   let id: String

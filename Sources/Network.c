@@ -28,6 +28,10 @@
 #ifndef NX_DAEMON
 static volatile sig_atomic_t stopped;
 static void finish(int sig) { stopped = 1; }
+#ifdef NX_CLIENT
+static volatile sig_atomic_t tracing;
+static void trace(int sig) { tracing = sig == SIGUSR1; }
+#endif
 #endif
 static int waitbyte(int s, int seconds, char value) {
   struct pollfd p = {s, POLLIN, 0};
@@ -75,7 +79,23 @@ static int installRoute(char *dev, int family, int host, char *target) {
     return RUN("/sbin/route", "-n", "add", "-inet6", kind, target, "-interface", dev);
   return RUN("/sbin/route", "-n", "add", kind, target, "-interface", dev);
 }
+#ifdef NX_DAEMON
+static int removeRoute(char *dev, int family, int host, char *target) {
+  char *kind = host ? "-host" : "-net";
+  if (family == AF_INET6)
+    return RUN("/sbin/route", "-n", "delete", "-inet6", kind, target, "-interface", dev);
+  return RUN("/sbin/route", "-n", "delete", kind, target, "-interface", dev);
+}
+#endif
 static int setdns(CFArrayRef domains) {
+  static SCDynamicStoreRef session;
+  CFStringRef key = CFSTR("State:/Network/Service/Nexora/DNS");
+  if (session) {
+    if (!SCDynamicStoreRemoveValue(session, key)) return 0;
+    CFRelease(session);
+    session = NULL;
+  }
+  if (!CFArrayGetCount(domains)) return 1;
   SCDynamicStoreRef store =
       SCDynamicStoreCreate(NULL, CFSTR("Nexora"), NULL, NULL);
   if (!store)
@@ -93,8 +113,13 @@ static int setdns(CFArrayRef domains) {
       CFDictionaryCreate(NULL, keys, values, 3, &kCFTypeDictionaryKeyCallBacks,
                          &kCFTypeDictionaryValueCallBacks);
   // Keep the session alive until this process exits, even on GUI crashes.
-  return SCDynamicStoreAddTemporaryValue(
-      store, CFSTR("State:/Network/Service/Nexora/DNS"), dns);
+  int ok = SCDynamicStoreAddTemporaryValue(store, key, dns);
+  CFRelease(dns);
+  CFRelease(values[0]);
+  CFRelease(n);
+  if (ok) session = store;
+  else CFRelease(store);
+  return ok;
 }
 #ifdef NX_DAEMON
 static uid_t activeAccount(void);
@@ -144,9 +169,13 @@ static int tunnel(struct sockaddr_un *address, uid_t user) {
 #ifdef NX_DAEMON
   if (diagnostic && strcmp(plan, "split\nR192.0.2.254/32")) return 16;
 #endif
-  CFMutableArrayRef domains = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
-  if (!domains || !applyPlan(plan, dev, domains, installRoute))
-    return 16;
+  RouteSet current = {0};
+  if (!parseRoutes(plan, &current)) return 16;
+  for (size_t i = 0; i < current.count; i++) {
+    RouteEntry *r = &current.items[i];
+    if (!installRoute(dev, r->family, r->host, r->target)) return 16;
+  }
+  CFMutableArrayRef domains = current.domains;
   free(plan);
   if (CFArrayGetCount(domains) && !setdns(domains))
     return 17;
@@ -156,7 +185,20 @@ static int tunnel(struct sockaddr_un *address, uid_t user) {
   struct pollfd watcher = {s, POLLIN, 0};
   while (activeAccount() == user) {
     int result = poll(&watcher, 1, 5000);
-    if (result > 0 || (result < 0 && errno != EINTR)) break;
+    if (result < 0 && errno != EINTR) break;
+    if (result <= 0) continue;
+    if (diagnostic || !(watcher.revents & POLLIN)) break;
+    char *update = receivePlan(s, -1);
+    if (!update || activeAccount() != user) break;
+    RouteSet next = {0};
+    char reply = parseRoutes(update, &next)
+      ? replaceRoutes(dev, &current, &next, installRoute, removeRoute, setdns) : 'E';
+    free(update);
+    if (reply == 'R') {
+      releaseRoutes(&current);
+      current = next;
+    } else releaseRoutes(&next);
+    if (!reply || write(s, &reply, 1) != 1) break;
   }
 #else
   char b;
@@ -179,6 +221,10 @@ static int supervise(struct sockaddr_un *address, const char *core,
   pid_t parent = getppid();
   signal(SIGTERM, finish);
   signal(SIGINT, finish);
+#ifdef NX_CLIENT
+  signal(SIGUSR1, trace);
+  signal(SIGUSR2, trace);
+#endif
   int i;
 #ifdef NX_CLIENT
   // The GUI connected before spawning us. stderr is a private inherited
@@ -245,10 +291,17 @@ static int supervise(struct sockaddr_un *address, const char *core,
       ended = 1;
       break;
     }
-    if (poll(fds, 2, 500) < 0 && errno != EINTR)
+    if (poll(fds, 2, 500) < 0) {
+      if (errno == EINTR) continue;
       break;
+    }
     if (fds[1].revents)
       break;
+#ifdef NX_CLIENT
+    // After READY the GUI owns replies. Check EOF without consuming bytes.
+    char check;
+    if (ready && recv(s, &check, 1, MSG_PEEK | MSG_DONTWAIT) == 0) break;
+#endif
     if (!fds[0].revents)
       continue;
     char buf[4096];
@@ -266,12 +319,25 @@ static int supervise(struct sockaddr_un *address, const char *core,
       if (!ready && strstr(line, "[TUN] Tun adapter listening at:")) {
         if (write(s, "G", 1) != 1 || !waitbyte(s, 12, 'R'))
           goto done;
+#ifdef NX_CLIENT
+        fds[1].events = 0;
+#endif
         ready = 1;
         puts("READY");
         fflush(stdout);
       } else if (strstr(line, "Start TUN listening error"))
         goto done;
       else {
+#ifdef NX_CLIENT
+        if (tracing) {
+          int port;
+          const char *kind = observedRoute(line, &port);
+          if (kind) {
+            printf("ROUTE %d %s\n", port, kind);
+            fflush(stdout);
+          }
+        }
+#endif
         const char *event = networkEvent(line);
         if (!event)
           continue;

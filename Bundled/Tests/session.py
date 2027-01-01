@@ -44,6 +44,11 @@ def test(mode):
                 assert exact(conn,n) == b"split\nR192.0.2.4/32"
                 assert exact(conn,1) == b"G"
                 conn.sendall(b"R")
+                for domain in (b"one.example", b"two.example"):
+                    n = int.from_bytes(exact(conn,4),"big")
+                    assert exact(conn,n) == b"split\nR198.18.0.0/16\nD" + domain
+                    conn.sendall(b"R")
+                    time.sleep(.05)
                 assert proc.stdout.readline() == b"READY\n"
                 pid = int((Path(temp)/"pid").read_text())
                 if mode == "quit":

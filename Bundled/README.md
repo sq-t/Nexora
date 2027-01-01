@@ -1,11 +1,11 @@
-# Nexora 0.5.1 内置分流服务版
+# Nexora 0.5.2 内置分流服务版
 
-0.5.1 构建 31 最低要求为 macOS 13.0 Ventura。请在苹果菜单的「关于本机」中查看芯片或处理器，按机型选择一份 DMG。每份 DMG 内只有一个安装包，安装器同时安装应用及按需启动的服务。使用者无需开发者账号，无需安装其他 VPN 或代理客户端。
+0.5.2 构建 33 最低要求为 macOS 13.0 Ventura。请在苹果菜单的「关于本机」中查看芯片或处理器，按机型选择一份 DMG。每份 DMG 内只有一个安装包，安装器同时安装应用及按需启动的服务。使用者无需开发者账号，无需安装其他 VPN 或代理客户端。
 
 | 机型 | 安装文件 |
 | --- | --- |
-| Apple 芯片（M 系列） | `Nexora-0.5.1-arm64.dmg` |
-| Intel 处理器 | `Nexora-0.5.1-x86_64.dmg` |
+| Apple 芯片（M 系列） | `Nexora-0.5.2-arm64.dmg` |
+| Intel 处理器 | `Nexora-0.5.2-x86_64.dmg` |
 
 ## 安装与首次连接
 
@@ -34,7 +34,7 @@
 
 ## 开发与验证
 
-从项目根目录执行以下命令。使用 macOS Command Line Tools 和 Python 3。构建默认分别生成两份安装包和 SHA-256 校验文件，输出到 `dist/0.5.1/`。两个暂存目录分别记录在 `build/bundled/current-arm64` 和 `build/bundled/current-x86_64`。构建前会核对每种架构的内核校验值和规则文件。若需重建内核，使用 Go 1.26.12 运行 `bash Core/rebuild.sh arm64` 或 `bash Core/rebuild.sh x86_64`，需要已缓存的依赖或可用的 GOPROXY。
+从项目根目录执行以下命令。使用 macOS Command Line Tools 和 Python 3。构建默认分别生成两份安装包和 SHA-256 校验文件，输出到 `dist/0.5.2/`。两个暂存目录分别记录在 `build/bundled/current-arm64` 和 `build/bundled/current-x86_64`。构建前会核对每种架构的内核校验值和规则文件。若需重建内核，使用 Go 1.26.12 运行 `bash Core/rebuild.sh arm64` 或 `bash Core/rebuild.sh x86_64`，需要已缓存的依赖或可用的 GOPROXY。
 
 ```sh
 bash Bundled/build.sh
@@ -42,10 +42,10 @@ bash Bundled/test.sh
 bash test.sh
 ```
 
-- `Bundled/build.sh` 独立构建 0.5.1，不会替换原目录应用或安装系统服务。可指定 `arm64` 或 `x86_64` 单独构建，追加 `--stage-only` 只生成 PKG。重新构建时应用及服务必须一起更新，服务绑定本次构建的签名哈希。
+- `Bundled/build.sh` 独立构建 0.5.2，不会替换原目录应用或安装系统服务。可指定 `arm64` 或 `x86_64` 单独构建，追加 `--stage-only` 只生成 PKG。重新构建时应用及服务必须一起更新，服务绑定本次构建的签名哈希。
 - `Bundled/test.sh` 默认测试本机架构。可显式指定 `arm64` 或 `x86_64`。在 Apple 芯片上试跑 Intel 测试需要 Rosetta。测试检查安装器的架构限制、最低系统要求、四个可执行文件的架构及部署版本、签名绑定与文件清单。
 - `/Library/LaunchDaemons/local.Nexora.routing.plist` 由系统管理，按需启动 `/Library/PrivilegedHelperTools/local.Nexora.routing`。仅监听由系统管理的本机 Unix 套接字。用户进程通过内核审计令牌、当前控制台用户、安装位置、所有权和代码签名检查后才可请求连接。服务不会执行来自应用的任意命令，不接收订阅、证书和密码。
 - `Bundled/Tests/session.py` 使用模拟内核和普通用户临时套接字检查认证顺序、描述符传递、配置隔离与退出清理。测试不安装服务、不创建真实虚拟网卡。
 - 安装完整包后，可在构建该版本的 Mac 上以普通用户单独运行 `python3 -B Bundled/Tests/installed.py --two-cycles`。请先退出「应用程序」中的 Nexora。脚本核对已安装文件与当前构建，启动两次独立会话，每次就绪后保持约 2 秒。每次使用临时网卡和 `192.0.2.254/32` 测试路由，检查默认路由、DNS、系统代理和进程清理。自检不读取用户订阅或 VPN 配置，不发出站点请求，也不会随常规测试运行。
-- 0.5.1 构建 30 的 Apple 芯片版已完成两次安装后自检并卸载。构建 31 已通过 Apple 芯片本机和 Rosetta 下的离线检查，尚未在 macOS 13 或 Intel 实机验证安装与分流。
+- 0.5.2 构建 33 已在 Apple 芯片 Mac 上验证运行中更新在线规则。Intel 版通过 Rosetta 离线检查，尚未在 Intel 实机或 macOS 13 上验证安装与分流。
 - 分享前复核 [Mihomo 许可证](../Core/LICENSE)与[规则数据来源](../Vendor/Geo/README.md)。应用资源中包含 Mihomo 内核的原始源码归档、本版补丁与构建脚本。不要分享工作目录。

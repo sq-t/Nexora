@@ -239,6 +239,33 @@ extension Plan {
     }
     return capturesDomains ? L("未命中自定义规则 · 中国大陆及局域网直连，其他域名使用代理") : L("未命中自定义规则 → 本地直连")
   }
+  func coreRules(_ custom: [Target], online: [String]) throws -> [String] {
+    if !capturesDomains && custom.contains(where: { $0.kind == .keyword }) {
+      throw Problem(L("关键词规则需要选择智能分流或全局代理，并启用代理节点。"))
+    }
+    guard hasNodes || !custom.contains(where: { $0.destination == Self.nodeTag }) else { throw Problem(L("有规则指向代理，请添加节点或清空代理规则。")) }
+    var rules = custom.map(\.rule)
+    rules += online.map { "DOMAIN-SUFFIX," + $0 + ",Nodes" }
+    rules += [
+      "DOMAIN-SUFFIX,local,DIRECT", "DOMAIN-SUFFIX,localhost,DIRECT", "DOMAIN-SUFFIX,lan,DIRECT",
+    ]
+    for cidr in [
+      "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
+      "169.254.0.0/16", "224.0.0.0/4",
+    ] {
+      rules.append("IP-CIDR,\(cidr),DIRECT,no-resolve")
+    }
+    rules += [
+      "IP-CIDR6,::1/128,DIRECT,no-resolve", "IP-CIDR6,fc00::/7,DIRECT,no-resolve",
+      "IP-CIDR6,fe80::/10,DIRECT,no-resolve",
+    ]
+    if policy == .smart && hasNodes {
+      rules += ["GEOSITE,cn,DIRECT", "GEOIP,CN,DIRECT,no-resolve"]
+    }
+    rules.append(capturesDomains ? "MATCH,Nodes" : "MATCH,DIRECT")
+    return rules
+  }
+
   // Resolve only VPN transport endpoints while macOS still has its original
   // network and DNS. No addresses are persisted across starts.
   func configuration(resolveEndpoint: ((String) throws -> [String])? = nil, uplink: String? = nil, controller: String? = nil, online: [String] = [])
@@ -279,10 +306,6 @@ extension Plan {
     }
     guard policy != .global || hasNodes else { throw Problem(L("全局代理需要先添加并启用代理节点。")) }
     guard !proxies.isEmpty || hasNodes else { throw Problem(L("请先添加 VPN、订阅或手动节点。")) }
-    if !capturesDomains && custom.contains(where: { $0.kind == .keyword }) {
-      throw Problem(L("关键词规则需要选择智能分流或全局代理，并启用代理节点。"))
-    }
-    guard hasNodes || !custom.contains(where: { $0.destination == Self.nodeTag }) else { throw Problem(L("有规则指向代理，请添加节点或清空代理规则。")) }
     let inputs = enabledSources.filter {
       controller == nil || subscriptions?[$0.id]?.content.isEmpty == false
     }
@@ -298,25 +321,7 @@ extension Plan {
       groups.append(["name": Self.nodeTag, "type": "select", "proxies": ["REJECT"],
         "use": inputs.map(\.id), "default-selected": chosen ?? "REJECT", "empty-fallback": "REJECT"])
     }
-    var rules = custom.map(\.rule)
-    rules += online.map { "DOMAIN-SUFFIX," + $0 + ",Nodes" }
-    rules += [
-      "DOMAIN-SUFFIX,local,DIRECT", "DOMAIN-SUFFIX,localhost,DIRECT", "DOMAIN-SUFFIX,lan,DIRECT",
-    ]
-    for cidr in [
-      "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
-      "169.254.0.0/16", "224.0.0.0/4",
-    ] {
-      rules.append("IP-CIDR,\(cidr),DIRECT,no-resolve")
-    }
-    rules += [
-      "IP-CIDR6,::1/128,DIRECT,no-resolve", "IP-CIDR6,fc00::/7,DIRECT,no-resolve",
-      "IP-CIDR6,fe80::/10,DIRECT,no-resolve",
-    ]
-    if policy == .smart && hasNodes {
-      rules += ["GEOSITE,cn,DIRECT", "GEOIP,CN,DIRECT,no-resolve"]
-    }
-    rules.append(capturesDomains ? "MATCH,Nodes" : "MATCH,DIRECT")
+    let rules = try coreRules(custom, online:online)
     var dns = Self.nodeDNS
     dns["enhanced-mode"] = "fake-ip"
     dns["fake-ip-range"] = "198.18.0.1/16"
@@ -340,7 +345,7 @@ extension Plan {
       config["unified-delay"] = true
       config["tcp-concurrent"] = true
     }
-    if hasNodes, let controller { config["external-controller-unix"] = controller }
+    if let controller { config["external-controller-unix"] = controller }
     if hasNodes, let uplink { config["interface-name"] = uplink }
     return try JSONSerialization.data(
       withJSONObject: config, options: [.sortedKeys, .withoutEscapingSlashes])

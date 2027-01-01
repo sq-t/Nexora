@@ -11,8 +11,17 @@ struct RuleCenter: View {
   private var rules: [RoutingRule] { m.plan.routes ?? [] }
 
   @State private var query = ""
+  @State private var response = ""
+  private func test() {
+    guard !m.rulesLocked, m.running, !query.trimmed.isEmpty else { return }
+    do {
+      let url = try RuleProbe.url(query)
+      response = ""
+      Task { response = await m.probe(url) }
+    } catch { response = error.localizedDescription }
+  }
   private var preview: String {
-    do { return try m.plan.preview(query,online:m.online) }
+    do { return try (m.running ? m.committedPlan : m.plan).preview(query,online:m.online) }
     catch { return error.localizedDescription }
   }
   private var policyNote: String {
@@ -42,9 +51,8 @@ struct RuleCenter: View {
         Divider()
         HStack {
           Toggle(L("在线代理规则"), isOn: Binding(get: { m.plan.dailyRules == true }, set: { value in
-            m.updatePreferences { $0.dailyRules = value }
-            m.scheduleRules()
-          })).toggleStyle(.switch).actionCursor().disabled(m.disabled)
+            m.changeRules { $0.dailyRules = value }
+          })).toggleStyle(.switch).actionCursor().disabled(m.rulesLocked)
           Spacer()
           if m.plan.dailyRules == true {
             if let feed = m.domainFeed {
@@ -52,10 +60,10 @@ struct RuleCenter: View {
               Text(feed.updated, format:.dateTime.month().day().hour().minute()).foregroundStyle(muted)
             }
             Button(m.updatingRules ? L("更新中…") : L("立即更新")) { m.updateRules() }
-              .buttonStyle(CommandStyle()).actionCursor().disabled(m.updatingRules || m.disabled)
+              .buttonStyle(CommandStyle()).actionCursor().disabled(m.updatingRules || m.rulesLocked)
           }
         }
-        Text(L("Loyalsoldier GFW 域名列表每天更新，命中时使用所选节点。下次启动分流时生效。"))
+        Text(L("Loyalsoldier GFW 域名列表每天更新，命中时使用所选节点。更新后立即用于新连接。"))
           .font(.callout).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
         if m.plan.dailyRules == true, let error = m.feedError { Text(error).foregroundStyle(.orange) }
       }
@@ -65,9 +73,9 @@ struct RuleCenter: View {
             TextField(L("搜索规则"), text:$search).inputChrome()
           }
           Button { draft = RoutingRule() } label: { Label(L("添加规则"), systemImage:"plus") }
-            .buttonStyle(CommandStyle(.primary)).actionCursor().disabled(m.disabled)
+            .buttonStyle(CommandStyle(.primary)).actionCursor().disabled(m.rulesLocked)
           Button { pickFile() } label: { Label(L("导入规则"), systemImage:"square.and.arrow.down") }
-            .buttonStyle(CommandStyle()).actionCursor().disabled(m.disabled)
+            .buttonStyle(CommandStyle()).actionCursor().disabled(m.rulesLocked)
         }
         if !warning.isEmpty { Text(warning).foregroundStyle(.orange) }
         if let removed {
@@ -78,7 +86,7 @@ struct RuleCenter: View {
               var next = rules
               next.insert(removed.rule, at:min(removed.index,next.count))
               commit(next)
-            }.buttonStyle(.borderless).actionCursor().disabled(m.disabled)
+            }.buttonStyle(.borderless).actionCursor().disabled(m.rulesLocked)
           }
         }
         if rules.isEmpty {
@@ -95,15 +103,15 @@ struct RuleCenter: View {
                   Spacer()
                   Text(rule.action.title).foregroundStyle(rule.action == .proxy ? ice : rule.action == .reject ? .orange : .secondary)
                   Button { draft = rule } label: { Image(systemName:"pencil").frame(width:22,height:22) }
-                    .accessibilityLabel(L("编辑规则")).help(L("编辑规则")).actionCursor().disabled(m.disabled)
+                    .accessibilityLabel(L("编辑规则")).help(L("编辑规则")).actionCursor().disabled(m.rulesLocked)
                   Button {
                     guard let index = rules.firstIndex(of:rule) else { return }
                     var next = rules
                     next.remove(at:index)
-                    if commit(next) { removed = (index,rule) }
+                    commit(next, undo:(index,rule))
                   } label: {
                     Image(systemName:"trash").frame(width:22,height:22)
-                  }.accessibilityLabel(L("移除规则")).help(L("移除规则")).actionCursor().disabled(m.disabled)
+                  }.accessibilityLabel(L("移除规则")).help(L("移除规则")).actionCursor().disabled(m.rulesLocked)
                 }.buttonStyle(.borderless).padding(.horizontal, 10).padding(.vertical,5)
                   .background(Color.white.opacity(0.04), in:RoundedRectangle(cornerRadius:7))
               }
@@ -113,15 +121,26 @@ struct RuleCenter: View {
         }
       }
       Panel(L("规则匹配测试"),"signpost.right") {
-        TextField(L("输入网址、域名或 IP 地址"),text:$query).inputChrome()
-          .autocorrectionDisabled()
-        Text(query.trimmed.isEmpty ? L("按 VPN、自定义规则、在线规则、默认策略的顺序在本地匹配。不会发送网络请求。") : preview)
-          .font(.callout).foregroundStyle(query.trimmed.isEmpty ? muted : ice)
-          .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+        HStack {
+          TextField(L("输入网址、域名或 IP 地址"),text:$query).inputChrome()
+            .autocorrectionDisabled().onSubmit { test() }.disabled(m.probing)
+          Button(m.probing ? L("测试中…") : L("发送请求")) { test() }
+            .buttonStyle(CommandStyle(.primary)).actionCursor()
+            .disabled(!m.running || m.rulesLocked || query.trimmed.isEmpty)
+        }
+        .onChange(of:query) { _ in response = "" }
+        .onChange(of:m.running) { _ in response = "" }
+        .onChange(of:m.busy) { _ in response = "" }
+        Text(m.running ? L("发送 HEAD 请求，不含查询参数，不跟随重定向。未指定协议时使用 HTTPS。") : L("启动分流后可发送真实请求。"))
+          .font(.callout).foregroundStyle(muted)
+        if !query.trimmed.isEmpty {
+          Text(L("预计匹配 · %@", preview)).foregroundStyle(muted).textSelection(.enabled)
+        }
+        if !response.isEmpty { Text(response).foregroundStyle(ice).textSelection(.enabled) }
       }
     }
     .sheet(item:$draft) { item in
-      RuleEditor(plan:m.plan, rule:item) { edited in
+      RuleEditor(plan:m.running ? m.committedPlan : m.plan, rule:item) { edited in
         var next = rules
         if let i = next.firstIndex(where: { $0.id == edited.id }) { next[i] = edited }
         else { next.append(edited) }
@@ -137,11 +156,9 @@ struct RuleCenter: View {
     }
   }
 
-  @discardableResult private func commit(_ items:[RoutingRule]) -> Bool {
+  private func commit(_ items:[RoutingRule], undo: (index:Int, rule:RoutingRule)? = nil) {
     warning = ""
-    guard m.updatePreferences({ $0.installRules(items) }) else { return false }
-    removed = nil
-    return true
+    m.changeRules({ $0.installRules(items) }, applied: { removed = undo })
   }
   private func pickFile() {
     let panel = NSOpenPanel()
@@ -151,7 +168,7 @@ struct RuleCenter: View {
     do {
       let file = try FileHandle(forReadingFrom:url)
       defer { try? file.close() }
-      pending = try RuleImport(file.read(upToCount: 4*1024*1024+1) ?? Data(), plan:m.plan)
+      pending = try RuleImport(file.read(upToCount: 4*1024*1024+1) ?? Data(), plan:m.running ? m.committedPlan : m.plan)
       warning = ""
     } catch { warning = (error as? Problem)?.errorDescription ?? L("无法读取规则文件。") }
   }

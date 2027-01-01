@@ -164,4 +164,82 @@ extension RoutingService {
     guard process.isRunning else { throw Problem("Unexpected service exit") }
   }
 }
+
+// The service sees only route prefixes and DNS suffixes. The core receives the
+// original in-memory transports (including pre-resolved VPN endpoints).
+struct LiveRouting {
+  let channel: FileHandle
+  let api: NodeAPI
+  let header: Data
+  let config: Data
+  enum Failure: Error { case rejected, uncertain }
+
+  init(_ payload: Data, dir: URL, channel: FileHandle) throws {
+    guard payload.count > 4 else { throw Failure.rejected }
+    let length = payload.prefix(4).reduce(0) { $0 * 256 + Int($1) } + 4
+    guard length < payload.count else { throw Failure.rejected }
+    self.channel = channel
+    api = NodeAPI(dir: dir)
+    header = payload.prefix(length)
+    config = Data(payload.dropFirst(length))
+  }
+
+  func replacing(_ plan: Plan, domains: [String]) throws -> LiveRouting {
+    let nextHeader = try plan.networkHeader(online: domains)
+    guard var base = try JSONSerialization.jsonObject(with:config) as? Object else { throw Failure.rejected }
+    for tunnel in plan.activeTunnels where tunnel.targets.entries.isEmpty {
+      throw Problem(L("请填写「%@」的访问目标，或先停用这条通道。", tunnel.name))
+    }
+    let installed = (base["proxies"] as? [Object] ?? []).compactMap { $0["name"] as? String }
+    guard installed == plan.activeTunnels.map(\.tag) else { throw Failure.rejected }
+    base["rules"] = try plan.coreRules(plan.rules(), online:domains)
+    return try updated(base, header:nextHeader, choice:plan.chosen)
+  }
+
+  func withSelection(_ choice: String?) throws -> LiveRouting {
+    guard let base = try JSONSerialization.jsonObject(with:config) as? Object else { throw Failure.rejected }
+    return try updated(base, header:header, choice:choice)
+  }
+
+  private func updated(_ config: Object, header: Data, choice: String?) throws -> LiveRouting {
+    var base = config
+    if var groups = base["proxy-groups"] as? [Object], !groups.isEmpty {
+      groups[0]["default-selected"] = choice ?? "REJECT"
+      base["proxy-groups"] = groups
+    }
+    let bytes = try JSONSerialization.data(withJSONObject:base, options:[.sortedKeys,.withoutEscapingSlashes])
+    return try LiveRouting(header + bytes, dir:api.dir, channel:channel)
+  }
+
+  private func loadCore() throws {
+    _ = try api.request("/configs", "PUT", body:["payload":String(decoding:config,as:UTF8.self)])
+    if let json = try JSONSerialization.jsonObject(with:config) as? Object,
+       let groups = json["proxy-groups"] as? [Object],
+       let choice = groups.first?["default-selected"] as? String {
+      try api.choose(choice)
+    }
+  }
+
+  func apply(over previous: LiveRouting) throws {
+    if config != previous.config {
+      do { try loadCore() }
+      catch {
+        do { try previous.loadCore() } catch { throw Failure.uncertain }
+        throw Failure.rejected
+      }
+    }
+    guard header != previous.header else { return }
+    let fd = channel.fileDescriptor
+    var timeout = timeval(tv_sec:15,tv_usec:0)
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+    do { try channel.write(contentsOf:header) } catch { throw Failure.uncertain }
+    var p = pollfd(fd:fd,events:Int16(POLLIN),revents:0)
+    var reply: UInt8 = 0
+    guard poll(&p,1,15000) > 0, read(fd,&reply,1) == 1 else { throw Failure.uncertain }
+    if reply == 82 { return }
+    guard reply == 69 else { throw Failure.uncertain }
+    do { try previous.loadCore() } catch { throw Failure.uncertain }
+    throw Failure.rejected
+  }
+}
 #endif

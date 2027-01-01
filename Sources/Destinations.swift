@@ -80,3 +80,57 @@ struct DestinationImport {
     existing + (existing.isEmpty || existing.hasSuffix("\n") ? "" : "\n") + added.joined(separator:"\n")
   }
 }
+
+// One explicit request. No cookies, cached responses, credentials or redirects.
+final class RuleProbe: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+  private let lock = NSLock()
+  private var port: Int?
+  static func url(_ input: String) throws -> URL {
+    let invalid = Problem(L("请输入有效的网址、域名或 IP 地址。"))
+    let text = input.trimmed
+    let host = try Target.destination(text)
+    guard !text.contains("*"), !text.contains("\\"), !text.contains(where: { $0.isNewline }),
+          !(host.bytes != nil && text.contains("/") && !text.contains("://") && !text.hasPrefix("//") && (try? Target(text,to:"")) != nil)
+    else { throw invalid }
+    let address = ipBytes(text)?.count == 16 ? "[\(text)]" : text
+    let raw = address.hasPrefix("//") ? "https:" + address :
+      (address.contains("://") ? address : "https://" + address)
+    guard var parts = URLComponents(string:raw), parts.user == nil, parts.password == nil,
+          ["http","https"].contains(parts.scheme?.lowercased() ?? ""),
+          parts.url?.host != nil else { throw invalid }
+    parts.fragment = nil
+    parts.query = nil
+    guard let url = parts.url else { throw invalid }
+    return url
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                  newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+    completionHandler(nil)
+  }
+  func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+    lock.withLock { port = metrics.transactionMetrics.last?.localPort }
+  }
+  func send(_ url: URL) async -> (String, Int?) {
+    let options = URLSessionConfiguration.ephemeral
+    options.urlCache = nil
+    options.urlCredentialStorage = nil
+    options.httpCookieStorage = nil
+    options.timeoutIntervalForResource = 15
+    let session = URLSession(configuration:options,delegate:self,delegateQueue:nil)
+    defer { session.invalidateAndCancel() }
+    var request = URLRequest(url:url)
+    request.httpMethod = "HEAD"
+    let start = ProcessInfo.processInfo.systemUptime
+    let status: String
+    do {
+      let (_, response) = try await session.data(for:request)
+      guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+      status = "HTTP \(http.statusCode)"
+    } catch {
+      status = L("请求失败（%@）", (error as NSError).code)
+    }
+    let duration = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+    return ("\(status) · \(duration) ms", lock.withLock { port })
+  }
+}

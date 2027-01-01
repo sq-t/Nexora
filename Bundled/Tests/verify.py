@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory(dir=stage) as d:
         minimum = pkg.check_binary(binary)
         print("PASS ·",binary.name,pkg.ARCH,"minimum macOS",minimum)
     assert "HelperSHA256" not in meta
-    print("PASS · single 0.5.1 installer, exact payload, no profiles, credentials or legacy app")
+    print("PASS · single installer, exact payload, no profiles, credentials or legacy app")
     for path in [app,service,contents/"Resources/Network",contents/"Resources/mihomo"]:
         sp.run(["codesign","--verify","--deep","--strict",path],check=True)
     sig = sp.check_output(["codesign","-d","--verbose=4",app],stderr=sp.STDOUT,text=True)

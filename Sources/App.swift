@@ -138,9 +138,9 @@ struct Dashboard: View {
       Text(title).font(.system(size:23,weight:.bold)).lineLimit(1).truncationMode(.middle)
       Spacer()
       if m.busy || m.pending { ProgressView().controlSize(.small) }
-      if m.hasEdits && !m.running && !m.pending {
-        Button(L("保存更改")) { m.save(includingVPN:true) }.keyboardShortcut("s")
-          .buttonStyle(CommandStyle()).actionCursor().disabled(m.disabled)
+      if m.hasEdits && !m.pending {
+        Button(m.running ? L("保存并应用") : L("保存更改")) { m.saveTargets() }.keyboardShortcut("s")
+          .buttonStyle(CommandStyle()).actionCursor().disabled(m.rulesLocked)
       }
       if m.page == "home" && !m.running && !m.pending && (!m.plan.tunnels.isEmpty || m.plan.hasNodes) {
         Button { m.start(false) } label: { Label(L("检查配置"), systemImage:"checkmark.shield") }
@@ -181,15 +181,15 @@ struct Dashboard: View {
         } else {
           ScrollView {
             VStack(alignment:.leading,spacing:16) {
-              if (m.running || m.pending) && (m.page == "rules" || selected != nil) {
-                Label(L("停止分流后可编辑网络配置。"),systemImage:"lock").font(.callout).foregroundStyle(muted)
+              if m.running && selected != nil {
+                Label(L("访问目标保存后立即生效。修改身份验证或 DNS 需先停止分流。"),systemImage:"lock").font(.callout).foregroundStyle(muted)
               }
               switch m.page {
               case "home": overview
               case "rules": RuleCenter(m:m)
               case "settings": settings
               default:
-                if let i = selected { vpn($m.plan.tunnels[i]).id(m.page).disabled(m.disabled) }
+                if let i = selected { vpn($m.plan.tunnels[i]).id(m.page).disabled(m.rulesLocked) }
               }
             }.padding(.horizontal,24).padding(.bottom,24)
           }.id(m.page)
@@ -342,7 +342,7 @@ struct Dashboard: View {
           FormField(L("密码")) { SecureField("",text:t.password).inputChrome() }
         }
         Text(L("仅使用证书认证时，用户名和密码均可留空。")).font(.callout).foregroundStyle(muted)
-      }
+      }.disabled(m.disabled)
       Panel(L("访问目标"),"point.3.connected.trianglepath.dotted",
             action: (L("导入目标"),"square.and.arrow.down",{ m.pickDestinations(for:t.wrappedValue.id) })) {
         ZStack(alignment:.topLeading) {
@@ -365,9 +365,9 @@ struct Dashboard: View {
             Spacer()
             Text(t.dns.wrappedValue.trimmed.isEmpty ? L("自动获取") : L("手动配置")).font(.callout).foregroundStyle(ice)
           }.contentShape(Rectangle()).actionCursor()
-        }
+        }.disabled(m.disabled)
       }
-      Button(L("移除 VPN 配置"),role:.destructive) { deleting=true }
+      Button(L("移除 VPN 配置"),role:.destructive) { deleting=true }.disabled(m.disabled)
         .buttonStyle(.plain).foregroundStyle(danger).actionCursor().padding(.leading,4)
     }.textFieldStyle(.roundedBorder).controlSize(.large)
   }

@@ -126,6 +126,9 @@ struct DomainFeed: Codable {
     for raw in text.components(separatedBy: .newlines) {
       let line = raw.trimmed.lowercased()
       if line.isEmpty || line.hasPrefix("#") { continue }
+      // Some feeds include entire TLDs. Never install a broad DNS suffix
+      // from the feed, but keep validating the remaining individual domains.
+      if (2...63).contains(line.utf8.count), line.utf8.allSatisfy({ (97...122).contains($0) }) { continue }
       guard line.contains("."), !line.hasSuffix(".local"), !line.hasSuffix(".lan"),
         let t = try? Target(line, to: Plan.nodeTag), t.bytes == nil, t.value == line
       else { throw Problem(L("在线列表包含非域名数据。")) }
@@ -135,11 +138,12 @@ struct DomainFeed: Codable {
     domains = seen.sorted()
   }
   static func download() throws -> DomainFeed {
-    let feed = try DomainFeed(FeedRequest().load(link, agent:"Nexora/0.3").content)
+    try DomainFeed(FeedRequest().load(link, agent:"Nexora/0.3").content)
+  }
+  func store() throws {
     try FileManager.default.createDirectory(at: Vault.folder, withIntermediateDirectories:true,
       attributes:[.posixPermissions:0o700])
-    try JSONEncoder().encode(feed).write(to:file, options:.atomic)
-    return feed
+    try JSONEncoder().encode(self).write(to:Self.file, options:.atomic)
   }
   static func cached() -> DomainFeed? {
     guard let data = try? Data(contentsOf:file), let value = try? JSONDecoder().decode(Self.self, from:data),

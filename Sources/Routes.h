@@ -86,4 +86,83 @@ static inline int applyPlan(char *plan, char *dev, CFMutableArrayRef domains,
   }
   return 1;
 }
+
+// All inputs pass the startup validator before a delta can invoke route(8).
+// One daemon handles a single session, synchronously.
+typedef struct {
+  int family, host;
+  char target[INET6_ADDRSTRLEN + 5];
+} RouteEntry;
+typedef struct {
+  RouteEntry *items;
+  size_t count, capacity;
+  CFMutableArrayRef domains;
+} RouteSet;
+static RouteSet *collecting;
+static inline int collectRoute(char *dev, int family, int host, char *target) {
+  if (collecting->count >= collecting->capacity ||
+      strlen(target) >= sizeof(collecting->items[0].target)) return 0;
+  RouteEntry *item = &collecting->items[collecting->count++];
+  item->family = family;
+  item->host = host;
+  strcpy(item->target, target);
+  return 1;
+}
+static inline int compareRoute(const void *a, const void *b) {
+  return strcmp(((const RouteEntry *)a)->target, ((const RouteEntry *)b)->target);
+}
+static inline void releaseRoutes(RouteSet *set) {
+  free(set->items);
+  if (set->domains) CFRelease(set->domains);
+}
+static inline int parseRoutes(char *text, RouteSet *set) {
+  for (char *p = text; *p; p++) if (*p == '\n' && p[1] == 'R') set->capacity++;
+  set->items = calloc(set->capacity + 1, sizeof(RouteEntry));
+  set->domains = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+  collecting = set;
+  int ok = set->items && set->domains && applyPlan(text, NULL, set->domains, collectRoute);
+  collecting = NULL;
+  if (!ok) return 0;
+  qsort(set->items, set->count, sizeof(RouteEntry), compareRoute);
+  for (size_t i = 1; i < set->count; i++)
+    if (!compareRoute(&set->items[i-1], &set->items[i])) return 0;
+  return 1;
+}
+// R = committed, E = rejected with previous state intact, 0 = tear down.
+static inline int replaceRoutes(char *dev, RouteSet *old, RouteSet *next,
+    InstallRoute add, InstallRoute removeRoute, int (*dns)(CFArrayRef)) {
+  size_t n = 0, m = 0;
+  int restored = 1;
+  int changed = !CFEqual(old->domains, next->domains);
+  for (; n < next->count; n++) {
+    RouteEntry *r = &next->items[n];
+    if (!bsearch(r, old->items, old->count, sizeof(*r), compareRoute) &&
+        !add(dev, r->family, r->host, r->target)) goto undo;
+  }
+  if (changed && !dns(next->domains)) {
+    restored = dns(old->domains);
+    goto undo;
+  }
+  for (; m < old->count; m++) {
+    RouteEntry *r = &old->items[m];
+    if (!bsearch(r, next->items, next->count, sizeof(*r), compareRoute) &&
+        !removeRoute(dev, r->family, r->host, r->target)) {
+      if (changed) restored = dns(old->domains);
+      goto undo;
+    }
+  }
+  return 'R';
+undo:
+  while (m) {
+    RouteEntry *r = &old->items[--m];
+    if (!bsearch(r, next->items, next->count, sizeof(*r), compareRoute))
+      restored &= add(dev, r->family, r->host, r->target);
+  }
+  while (n) {
+    RouteEntry *r = &next->items[--n];
+    if (!bsearch(r, old->items, old->count, sizeof(*r), compareRoute))
+      restored &= removeRoute(dev, r->family, r->host, r->target);
+  }
+  return restored ? 'E' : 0;
+}
 #endif

@@ -170,6 +170,7 @@ struct NodeCenter: View {
   @State private var matching: NodeSource?
   @State private var removing: NodeSource?
   @AppStorage("nodeGrid") private var grid = true
+  @AppStorage("nodeOrder") private var order = NodeOrder.original
   @State private var expandedID: String?
   private var groups: [NodeGroup] {
     let sources = m.plan.sources
@@ -215,7 +216,12 @@ struct NodeCenter: View {
             Label(L("全部更新"), systemImage: "arrow.clockwise")
           }.buttonStyle(CommandStyle()).actionCursor().disabled(m.nodesLocked)
         }
-        if let active, !active.nodes.isEmpty { layoutSwitch }
+        if let active, !active.nodes.isEmpty {
+          Picker(L("节点排序"), selection: $order) {
+            ForEach(NodeOrder.allCases, id: \.self) { Text($0.title).tag($0) }
+          }.labelsHidden().frame(width: 155).actionCursor().help(L("节点排序"))
+          layoutSwitch
+        }
       }.controlSize(.large)
       .padding(.horizontal, 24)
       ZStack(alignment: .top) {
@@ -483,7 +489,7 @@ struct NodeCenter: View {
   private func tiles(_ list: [ProxyNode], manual: [String: NodeSource] = [:]) -> some View {
     let layout = grid ? GridItem(.adaptive(minimum: 192), spacing: 9) : GridItem(.flexible())
     return LazyVGrid(columns: [layout], alignment: .leading, spacing: 9) {
-      ForEach(list) { node in
+      ForEach(order.ordered(list)) { node in
         HStack(spacing: 6) {
           tile(node)
           if let source = manual[node.source] { options(source) }

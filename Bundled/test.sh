@@ -10,5 +10,5 @@ python3 Bundled/Tests/session.py
 swiftc -target "$NX_ARCH-apple-macos13" -module-cache-path build/ModuleCache -D NX_BUNDLED \
   Sources/{Localization,Rules,Destinations,Plan,Engine,Nodes,Gateways,Model,Startup,RoutingService,Appearance,Hover}.swift \
   Tests/Preferences/main.swift -o "$out/PreferenceTests"
-"$out/PreferenceTests"
+python3 Bundled/Tests/probe.py
 python3 Bundled/Tests/verify.py
