@@ -22,15 +22,15 @@ Nexora routes traffic on your Mac across multiple OpenVPN profiles, proxy server
 
 ## Screenshots
 
-Click an image to enlarge it. These screenshots show the Nexora 0.5.1 interface with sample VPN profiles, subscriptions, connection status, data usage, and latency values.
+Click an image to enlarge it. These screenshots show the Nexora 0.5.2 (build 33) interface with sample subscriptions, servers, VPN profiles, destinations, data usage, latency, and connection states.
 
-| Overview · Active server and VPN destinations | Proxy Servers · Data usage and latency |
+| Overview · Active server and VPN destinations | Proxy Servers · Sort by lowest latency |
 | :---: | :---: |
-| [![Smart Routing with a selected proxy and three VPN profiles](docs/screenshots/en/overview.png)](docs/screenshots/en/overview.png) | [![Subscription allowance, expiration date, server protocols, and latency results](docs/screenshots/en/nodes.png)](docs/screenshots/en/nodes.png) |
+| [![Smart Routing with a selected proxy and three VPN profiles](docs/screenshots/en/overview.png)](docs/screenshots/en/overview.png) | [![Subscription allowance, expiration date, and servers sorted by increasing latency](docs/screenshots/en/nodes.png)](docs/screenshots/en/nodes.png) |
 
-| OpenVPN · Domains and subnets per profile | Routing Rules · Test a URL before connecting |
+| OpenVPN · Apply destinations while routing | Routing Rules · Preview a route and send a request |
 | :---: | :---: |
-| [![Engineering profile with two domains, a subnet, and automatic DNS](docs/screenshots/en/vpn.png)](docs/screenshots/en/vpn.png) | [![The more specific Engineering domain takes precedence over the Office domain](docs/screenshots/en/routing.png)](docs/screenshots/en/routing.png) |
+| [![Editing domains and subnets in the sample Engineering profile with Save and Apply available while routing](docs/screenshots/en/vpn.png)](docs/screenshots/en/vpn.png) | [![The more specific Engineering domain takes precedence over the Office domain](docs/screenshots/en/routing.png)](docs/screenshots/en/routing.png) |
 
 ## Installation
 

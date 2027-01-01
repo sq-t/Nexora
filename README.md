@@ -22,15 +22,15 @@ Nexora 是一款 macOS 网络分流应用。你可以同时使用多套 OpenVPN 
 
 ## 界面预览
 
-点击截图可查看大图。以下为 Nexora 0.5.1 的实际界面，VPN 配置、订阅、连接状态、流量和延迟均为演示数据。
+以下截图来自 Nexora 0.5.2（构建 33）的实际界面，点击可放大。订阅、节点、VPN 配置、访问目标、流量和连接状态均为演示数据。
 
-| 概览 · 查看当前节点与 VPN 访问目标 | 代理节点 · 查看流量并测试节点延迟 |
+| 概览 · 查看当前节点与 VPN 访问目标 | 代理节点 · 按延迟从低到高排序 |
 | :---: | :---: |
-| [![概览中显示已开启智能分流、所选节点和三套 VPN 的访问目标](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![订阅卡片显示流量和到期日，网格列出各节点的协议与延迟](docs/screenshots/nodes.png)](docs/screenshots/nodes.png) |
+| [![概览中显示已开启智能分流、所选节点和三套 VPN 的访问目标](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![订阅卡片显示流量和到期日，节点网格按延迟升序排列](docs/screenshots/nodes.png)](docs/screenshots/nodes.png) |
 
-| OpenVPN · 为每套配置指定域名和网段 | 分流规则 · 输入网址检查匹配结果 |
+| OpenVPN · 分流时修改并应用访问目标 | 分流规则 · 预览匹配结果并发送请求 |
 | :---: | :---: |
-| [![为研发网配置域名与网段，DNS 保持自动获取](docs/screenshots/vpn.png)](docs/screenshots/vpn.png) | [![自定义代理、直连与拒绝规则，测试网址优先匹配研发网的更具体域名](docs/screenshots/routing.png)](docs/screenshots/routing.png) |
+| [![分流开启时编辑示例研发网的域名和网段，顶部显示保存并应用按钮](docs/screenshots/vpn.png)](docs/screenshots/vpn.png) | [![自定义代理、直连与拒绝规则，测试网址优先匹配研发网的更具体域名](docs/screenshots/routing.png)](docs/screenshots/routing.png) |
 
 ## 安装
 
